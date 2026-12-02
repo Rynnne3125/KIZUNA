@@ -2,6 +2,7 @@ package com.kizuna.controller;
 
 import com.kizuna.common.ApiResponse;
 import com.kizuna.dto.request.AiAppealCreateRequest;
+import com.kizuna.dto.request.AiExamExplainRequest;
 import com.kizuna.dto.request.AiSenseiEvaluateRequest;
 import com.kizuna.dto.request.DailyQuestGenerateRequest;
 import com.kizuna.model.AiAuditEntry;
@@ -85,6 +86,17 @@ public class AiSenseiController {
 
         Map<String, Object> evaluation = aiRuntimeService.evaluateSenseiSentence(request, null);
         return ResponseEntity.ok(ApiResponse.success("AI Sensei đã hoàn tất chấm bài viết", evaluation));
+    }
+
+    /**
+     * Giải thích & dịch sâu 4 phần cho 1 câu hỏi JLPT (Hán tự/cách nhớ, 4 đáp án, ngữ pháp, bản dịch có phân tích).
+     * Kết quả được lưu cache dùng chung trên Firestore exam_ai_explanations.
+     */
+    @PostMapping("/exam/explain")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> explainExamQuestion(
+            @Valid @RequestBody AiExamExplainRequest request) {
+        Map<String, Object> detail = aiRuntimeService.explainExamQuestion(request);
+        return ResponseEntity.ok(ApiResponse.success("Đã tạo giải thích & phân tích chi tiết 4 phần", detail));
     }
 
     /**
