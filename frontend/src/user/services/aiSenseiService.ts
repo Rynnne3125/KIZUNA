@@ -1,6 +1,16 @@
 import { db } from '../../config/firebase';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { authService } from './authService';
+
+export interface AiExamExplainResult {
+  questionId: string;
+  reasonAndKanji: string;
+  optionsMeaning: string[];
+  sentenceGrammar: string;
+  translationWithAnalysis: string;
+  model?: string;
+  source?: string;
+}
 
 export interface AiSenseiEvaluationResult {
   milestoneId?: string;
@@ -261,5 +271,53 @@ export const aiSenseiService = {
     }
 
     return { ok: true, id: auditId };
+  },
+
+  async explainExamQuestion(params: {
+    questionId: string;
+    examId?: string;
+    level?: string;
+    sectionTitle?: string;
+    questionText: string;
+    passageContext?: string;
+    options: string[];
+    correctAnswer: string;
+  }): Promise<AiExamExplainResult | null> {
+    const safeId = params.questionId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const localKey = `kizuna_ai_exam_exp_v1_${safeId}`;
+    try {
+      const local = localStorage.getItem(localKey);
+      if (local) return JSON.parse(local) as AiExamExplainResult;
+    } catch {}
+
+    // 1. Check shared Firestore cache first
+    if (db) {
+      try {
+        const snap = await getDoc(doc(db, 'exam_ai_explanations', safeId));
+        if (snap.exists()) {
+          const data = snap.data() as AiExamExplainResult;
+          try { localStorage.setItem(localKey, JSON.stringify(data)); } catch {}
+          return data;
+        }
+      } catch {}
+    }
+
+    // 2. Call Spring Boot Gemini API (also saves back into Firestore cache)
+    const res = await fetch(`${API_BASE_URL}/api/v1/ai/exam/explain`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      signal: AbortSignal.timeout(25000)
+    });
+    if (!res.ok) {
+      throw new Error(`AI Sensei HTTP ${res.status}`);
+    }
+    const envelope = await res.json();
+    const data = envelope?.data as AiExamExplainResult | undefined;
+    if (!data || !data.reasonAndKanji) {
+      throw new Error('Không nhận được phân tích hợp lệ từ AI Sensei');
+    }
+    try { localStorage.setItem(localKey, JSON.stringify(data)); } catch {}
+    return data;
   }
 };

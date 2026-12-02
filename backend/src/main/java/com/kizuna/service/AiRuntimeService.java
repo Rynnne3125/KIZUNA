@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.Firestore;
 import com.kizuna.dto.request.AiConfigUpdateRequest;
+import com.kizuna.dto.request.AiExamExplainRequest;
 import com.kizuna.dto.request.AiSenseiEvaluateRequest;
 import com.kizuna.model.AiRuntimeConfig;
 import com.kizuna.model.AiTelemetryEvent;
@@ -563,6 +564,123 @@ public class AiRuntimeService {
         result.put("latencyMs", latencyMs);
         result.put("status", "SUCCESS");
         return result;
+    }
+
+    /**
+     * AI Exam Question 4-Part Deep Explainer & Translator (with shared Firestore cache).
+     */
+    public Map<String, Object> explainExamQuestion(AiExamExplainRequest req) {
+        String safeDocId = req.getQuestionId().replaceAll("[^a-zA-Z0-9_-]", "_");
+        if (firestore != null) {
+            try {
+                DocumentSnapshot cached = firestore.collection("exam_ai_explanations")
+                        .document(safeDocId)
+                        .get()
+                        .get(3, TimeUnit.SECONDS);
+                if (cached.exists() && cached.getData() != null) {
+                    Map<String, Object> hit = new LinkedHashMap<>(cached.getData());
+                    hit.put("source", "FIRESTORE_CACHE");
+                    return hit;
+                }
+            } catch (Exception e) {
+                logger.debug("Exam AI cache lookup skipped ({}): {}", safeDocId, e.getMessage());
+            }
+        }
+
+        long started = System.nanoTime();
+        String activeModel = config.getModel();
+
+        if (config.isSenseiEnabled() && hasApiKey() && inFlight.tryAcquire()) {
+            try {
+                reserveDailyCall();
+                StringBuilder optsBlock = new StringBuilder();
+                List<String> opts = req.getOptions() != null ? req.getOptions() : List.of();
+                for (int i = 0; i < opts.size(); i++) {
+                    optsBlock.append("(").append(i + 1).append(") ").append(opts.get(i)).append("\n");
+                }
+                String passageSnippet = req.getPassageContext() != null && !req.getPassageContext().isBlank()
+                        ? req.getPassageContext().substring(0, Math.min(1200, req.getPassageContext().length()))
+                        : "Không có";
+
+                String prompt = "Bạn là giảng viên JLPT chuyên nghiệp của hệ thống KIZUNA. Hãy giải thích câu hỏi JLPT cấp độ "
+                        + safeStr(req.getLevel(), "JLPT") + " bằng tiếng Việt rõ ràng, chính xác, súc tích theo đúng 4 phần JSON sau:\n"
+                        + "- Phần 1 (reasonAndKanji): Lý do vì sao đáp án (" + safeStr(req.getCorrectAnswer(), "?") + ") đúng; nêu rõ mặt chữ Hán tự, âm On/Kun, Hán Việt và mẹo/cách nhớ Hán tự liên quan.\n"
+                        + "- Phần 2 (optionsMeaning): Mảng đúng " + Math.max(4, opts.size()) + " chuỗi, giải thích nghĩa tiếng Việt + âm đọc/Hán Việt của CẢ 4 đáp án (1) đến (4) và lý do loại 3 phương án sai.\n"
+                        + "- Phần 3 (sentenceGrammar): Liệt kê và giải thích toàn bộ mẫu ngữ pháp / trợ từ xuất hiện trong câu.\n"
+                        + "- Phần 4 (translationWithAnalysis): Bản dịch tiếng Việt hoàn chỉnh, tự nhiên của câu (đã điền đáp án đúng) kèm phân tích cấu trúc từng vế câu.\n\n"
+                        + "Mục: " + safeStr(req.getSectionTitle(), "JLPT") + "\n"
+                        + "Đoạn văn tham chiếu (nếu có): " + passageSnippet + "\n"
+                        + "Câu hỏi: " + req.getQuestionText() + "\n"
+                        + "Các lựa chọn:\n" + optsBlock
+                        + "Đáp án đúng: (" + safeStr(req.getCorrectAnswer(), "1") + ")";
+
+                Map<String, Object> payload = Map.of(
+                        "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
+                        "generationConfig", Map.of(
+                                "temperature", 0.15,
+                                "maxOutputTokens", 1400,
+                                "responseMimeType", "application/json",
+                                "responseSchema", Map.of(
+                                        "type", "OBJECT",
+                                        "properties", Map.of(
+                                                "reasonAndKanji", Map.of("type", "STRING"),
+                                                "optionsMeaning", Map.of("type", "ARRAY", "items", Map.of("type", "STRING")),
+                                                "sentenceGrammar", Map.of("type", "STRING"),
+                                                "translationWithAnalysis", Map.of("type", "STRING")
+                                        ),
+                                        "required", List.of("reasonAndKanji", "optionsMeaning", "sentenceGrammar", "translationWithAnalysis")
+                                )
+                        )
+                );
+
+                HttpResponse<String> response = sendGeminiGenerateContent(payload);
+                long latencyMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
+                if (response.statusCode() == 200) {
+                    JsonNode root = json.readTree(response.body());
+                    JsonNode parts = root.path("candidates").path(0).path("content").path("parts");
+                    for (JsonNode part : parts) {
+                        if (!part.path("thought").asBoolean(false) && part.path("text").isTextual()) {
+                            JsonNode parsed = json.readTree(part.path("text").asText());
+                            List<String> optMeanings = new ArrayList<>();
+                            if (parsed.path("optionsMeaning").isArray()) {
+                                for (JsonNode item : parsed.path("optionsMeaning")) {
+                                    if (item.isTextual()) optMeanings.add(item.asText());
+                                }
+                            }
+                            Map<String, Object> result = new LinkedHashMap<>();
+                            result.put("questionId", req.getQuestionId());
+                            result.put("examId", safeStr(req.getExamId(), ""));
+                            result.put("level", safeStr(req.getLevel(), ""));
+                            result.put("reasonAndKanji", parsed.path("reasonAndKanji").asText(""));
+                            result.put("optionsMeaning", optMeanings);
+                            result.put("sentenceGrammar", parsed.path("sentenceGrammar").asText(""));
+                            result.put("translationWithAnalysis", parsed.path("translationWithAnalysis").asText(""));
+                            result.put("model", activeModel);
+                            result.put("source", "GEMINI_LIVE");
+                            result.put("latencyMs", latencyMs);
+                            result.put("createdAt", Instant.now().toString());
+
+                            if (firestore != null) {
+                                try {
+                                    firestore.collection("exam_ai_explanations").document(safeDocId).set(result);
+                                } catch (Exception ignore) {}
+                            }
+                            return result;
+                        }
+                    }
+                } else if (response.statusCode() == 429) {
+                    recordRateLimit429("EXAM_EXPLAIN", null);
+                }
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                logger.warn("Gemini exam explain failed ({}): {}", e.getClass().getSimpleName(), e.getMessage());
+            } finally {
+                inFlight.release();
+            }
+        }
+
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "AI Sensei hiện bận hoặc chưa được cấu hình API Key.");
     }
 
     private String safeStr(String value, String fallback) {

@@ -25,6 +25,7 @@ import {
 import { kizunaService } from '../services/kizunaService';
 import { authService } from '../services/authService';
 import { progressService, UserExamResult } from '../services/progressService';
+import { aiSenseiService, AiExamExplainResult } from '../services/aiSenseiService';
 import { Exam } from '../types/kizuna';
 
 // Thời lượng thi chuẩn chính thức theo quy định JLPT (tính bằng phút)
@@ -87,6 +88,48 @@ export const ExamPage: React.FC = () => {
   const [secondsRemaining, setSecondsRemaining] = useState<number>(0);
   const [totalDurationSeconds, setTotalDurationSeconds] = useState<number>(0);
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
+
+  // Giải thích sâu & dịch mượt 4 phần qua AI Sensei (cache dùng chung Firestore)
+  const [aiExamDetails, setAiExamDetails] = useState<Record<string, AiExamExplainResult>>({});
+  const [aiLoadingMap, setAiLoadingMap] = useState<Record<string, boolean>>({});
+  const [aiErrorMap, setAiErrorMap] = useState<Record<string, string>>({});
+
+  const stripHtmlPlain = (html = '') =>
+    String(html)
+      .replace(/<rt>[\s\S]*?<\/rt>/gi, '')
+      .replace(/<rp>[\s\S]*?<\/rp>/gi, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const handleRequestAiExplain = async (q: any, qs: any) => {
+    if (!activeExam || aiLoadingMap[q.id]) return;
+    setAiLoadingMap(prev => ({ ...prev, [q.id]: true }));
+    setAiErrorMap(prev => ({ ...prev, [q.id]: '' }));
+    try {
+      const detail = await aiSenseiService.explainExamQuestion({
+        questionId: q.id,
+        examId: activeExam.id,
+        level: activeExam.level,
+        sectionTitle: stripHtmlPlain(qs.title || ''),
+        questionText: stripHtmlPlain(q.question || ''),
+        passageContext: stripHtmlPlain(q.content || qs.content || ''),
+        options: (q.options || []).map((o: any) => stripHtmlPlain(o.value || `Phương án ${o.id}`)),
+        correctAnswer: String(q.correctAnswer || '')
+      });
+      if (detail) {
+        setAiExamDetails(prev => ({ ...prev, [q.id]: detail }));
+      }
+    } catch {
+      setAiErrorMap(prev => ({
+        ...prev,
+        [q.id]: 'AI Sensei hiện tạm bận hoặc chưa cấu hình khóa Gemini. Hệ thống vẫn hiển thị đầy đủ phân tích từ điển bên trên.'
+      }));
+    } finally {
+      setAiLoadingMap(prev => ({ ...prev, [q.id]: false }));
+    }
+  };
 
   useEffect(() => {
     kizunaService.getAppCatalogStats().then((stats) => {
@@ -961,8 +1004,8 @@ export const ExamPage: React.FC = () => {
                               <div className="flex items-start gap-2.5 text-slate-700 dark:text-slate-200 leading-relaxed bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 rounded-lg p-3">
                                 <Lightbulb size={16} className="text-amber-500 mt-0.5 shrink-0" />
                                 <div className="min-w-0 flex-1">
-                                  <div className="font-extrabold text-amber-800 dark:text-amber-400 text-xs mb-1">
-                                    Giải thích & Từ vựng / Ngữ pháp:
+                                  <div className="font-extrabold text-amber-800 dark:text-amber-400 text-xs mb-1.5">
+                                    Giải thích chi tiết (Hán tự · Cách nhớ · 4 đáp án · Ngữ pháp):
                                   </div>
                                   <div className="kizuna-passage-html" dangerouslySetInnerHTML={{ __html: q.explanation }} />
                                 </div>
@@ -973,13 +1016,66 @@ export const ExamPage: React.FC = () => {
                               <div className="flex items-start gap-2.5 text-slate-700 dark:text-slate-200 leading-relaxed bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 rounded-lg p-3">
                                 <BookOpen size={16} className="text-teal-600 dark:text-teal-400 mt-0.5 shrink-0" />
                                 <div className="min-w-0 flex-1">
-                                  <div className="font-extrabold text-teal-800 dark:text-teal-400 text-xs mb-1">
-                                    Dịch nghĩa câu & Kịch bản hội thoại:
+                                  <div className="font-extrabold text-teal-800 dark:text-teal-400 text-xs mb-1.5">
+                                    4. Bản dịch của câu có phân tích & Kịch bản:
                                   </div>
                                   <div className="kizuna-passage-html whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: q.script }} />
                                 </div>
                               </div>
                             ) : null}
+
+                            {/* AI Sensei dịch mượt & phân tích sâu (tùy chọn mở rộng, cache dùng chung Firestore) */}
+                            {aiExamDetails[q.id] ? (
+                              <div className="bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/80 rounded-lg p-3.5 space-y-2 text-xs text-slate-800 dark:text-slate-200">
+                                <div className="font-extrabold text-indigo-800 dark:text-indigo-300 flex items-center gap-1.5">
+                                  <Sparkles size={14} />
+                                  <span>Phân tích chuyên sâu từ AI Sensei (KIZUNA)</span>
+                                </div>
+                                <div>
+                                  <strong className="text-indigo-700 dark:text-indigo-300">1. Lý do & Hán tự / Cách nhớ:</strong>{' '}
+                                  <span>{aiExamDetails[q.id].reasonAndKanji}</span>
+                                </div>
+                                {aiExamDetails[q.id].optionsMeaning?.length > 0 && (
+                                  <div>
+                                    <strong className="text-indigo-700 dark:text-indigo-300">2. Nghĩa 4 đáp án:</strong>
+                                    <ul className="list-disc pl-5 mt-1 space-y-0.5">
+                                      {aiExamDetails[q.id].optionsMeaning.map((m, idx) => (
+                                        <li key={idx}>{m}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                                <div>
+                                  <strong className="text-indigo-700 dark:text-indigo-300">3. Ngữ pháp trong câu:</strong>{' '}
+                                  <span>{aiExamDetails[q.id].sentenceGrammar}</span>
+                                </div>
+                                <div>
+                                  <strong className="text-indigo-700 dark:text-indigo-300">4. Bản dịch mượt có phân tích:</strong>{' '}
+                                  <span>{aiExamDetails[q.id].translationWithAnalysis}</span>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                                <button
+                                  type="button"
+                                  disabled={Boolean(aiLoadingMap[q.id])}
+                                  onClick={() => handleRequestAiExplain(q, qs)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 cursor-pointer transition-colors disabled:opacity-60"
+                                >
+                                  <Sparkles size={13} />
+                                  <span>
+                                    {aiLoadingMap[q.id]
+                                      ? 'AI Sensei đang phân tích 4 phần...'
+                                      : 'AI Sensei dịch mượt & phân tích chuyên sâu'}
+                                  </span>
+                                </button>
+                                {aiErrorMap[q.id] && (
+                                  <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                                    {aiErrorMap[q.id]}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
