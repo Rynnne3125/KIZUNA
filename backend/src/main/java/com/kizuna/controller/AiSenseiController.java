@@ -95,8 +95,13 @@ public class AiSenseiController {
     @PostMapping("/exam/explain")
     public ResponseEntity<ApiResponse<Map<String, Object>>> explainExamQuestion(
             @Valid @RequestBody AiExamExplainRequest request) {
-        Map<String, Object> detail = aiRuntimeService.explainExamQuestion(request);
-        return ResponseEntity.ok(ApiResponse.success("Đã tạo giải thích & phân tích chi tiết 4 phần", detail));
+        try {
+            Map<String, Object> detail = aiRuntimeService.explainExamQuestion(request);
+            return ResponseEntity.ok(ApiResponse.success("Đã tạo giải thích & phân tích chi tiết", detail));
+        } catch (org.springframework.web.server.ResponseStatusException rse) {
+            return ResponseEntity.status(rse.getStatusCode())
+                    .body(ApiResponse.error(rse.getReason() != null ? rse.getReason() : "AI Sensei tạm thời bận"));
+        }
     }
 
     /**

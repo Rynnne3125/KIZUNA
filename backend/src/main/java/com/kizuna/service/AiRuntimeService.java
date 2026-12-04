@@ -667,8 +667,13 @@ public class AiRuntimeService {
                             return result;
                         }
                     }
-                } else if (response.statusCode() == 429) {
-                    recordRateLimit429("EXAM_EXPLAIN", null);
+                } else {
+                    logger.warn("Gemini exam explain returned HTTP {} (latencyMs={}): {}",
+                            response.statusCode(), latencyMs,
+                            response.body() != null ? response.body().substring(0, Math.min(240, response.body().length())) : "");
+                    if (response.statusCode() == 429) {
+                        recordRateLimit429("EXAM_EXPLAIN", null);
+                    }
                 }
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
@@ -677,9 +682,12 @@ public class AiRuntimeService {
             } finally {
                 inFlight.release();
             }
+        } else {
+            logger.warn("Gemini exam explain skipped (senseiEnabled={}, hasApiKey={}, permits={})",
+                    config.isSenseiEnabled(), hasApiKey(), inFlight.availablePermits());
         }
 
-        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "AI Sensei hiện bận hoặc chưa được cấu hình API Key.");
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "AI Sensei hiện bận hoặc hết hạn mức trong ngày.");
     }
 
     private String safeStr(String value, String fallback) {
