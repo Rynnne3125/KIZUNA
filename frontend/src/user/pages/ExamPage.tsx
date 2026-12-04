@@ -1004,8 +1004,8 @@ export const ExamPage: React.FC = () => {
                               <div className="flex items-start gap-2.5 text-slate-700 dark:text-slate-200 leading-relaxed bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 rounded-lg p-3">
                                 <Lightbulb size={16} className="text-amber-500 mt-0.5 shrink-0" />
                                 <div className="min-w-0 flex-1">
-                                  <div className="font-extrabold text-amber-800 dark:text-amber-400 text-xs mb-1.5">
-                                    Giải thích chi tiết (Hán tự · Cách nhớ · 4 đáp án · Ngữ pháp):
+                                  <div className="font-extrabold text-amber-800 dark:text-amber-400 text-xs mb-1">
+                                    Giải thích & Từ Hán tự:
                                   </div>
                                   <div className="kizuna-passage-html" dangerouslySetInnerHTML={{ __html: q.explanation }} />
                                 </div>
@@ -1016,46 +1016,51 @@ export const ExamPage: React.FC = () => {
                               <div className="flex items-start gap-2.5 text-slate-700 dark:text-slate-200 leading-relaxed bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 rounded-lg p-3">
                                 <BookOpen size={16} className="text-teal-600 dark:text-teal-400 mt-0.5 shrink-0" />
                                 <div className="min-w-0 flex-1">
-                                  <div className="font-extrabold text-teal-800 dark:text-teal-400 text-xs mb-1.5">
-                                    4. Bản dịch của câu có phân tích & Kịch bản:
+                                  <div className="font-extrabold text-teal-800 dark:text-teal-400 text-xs mb-1">
+                                    Dịch câu / Kịch bản:
                                   </div>
                                   <div className="kizuna-passage-html whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: q.script }} />
                                 </div>
                               </div>
                             ) : null}
 
-                            {/* AI Sensei dịch mượt & phân tích sâu (tùy chọn mở rộng, cache dùng chung Firestore) */}
+                            {/* AI Sensei giải thích súc tích & dịch câu (cache dùng chung Firestore v2) */}
                             {aiExamDetails[q.id] ? (
-                              <div className="bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/80 rounded-lg p-3.5 space-y-2 text-xs text-slate-800 dark:text-slate-200">
+                              <div className="bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/80 rounded-lg p-3 space-y-1.5 text-xs text-slate-800 dark:text-slate-200">
                                 <div className="font-extrabold text-indigo-800 dark:text-indigo-300 flex items-center gap-1.5">
                                   <Sparkles size={14} />
-                                  <span>Phân tích chuyên sâu từ AI Sensei (KIZUNA)</span>
+                                  <span>AI Sensei giải thích & dịch câu</span>
                                 </div>
                                 <div>
-                                  <strong className="text-indigo-700 dark:text-indigo-300">1. Lý do & Hán tự / Cách nhớ:</strong>{' '}
-                                  <span>{aiExamDetails[q.id].reasonAndKanji}</span>
+                                  <strong className="text-indigo-700 dark:text-indigo-300">Lý do:</strong>{' '}
+                                  <span>{aiExamDetails[q.id].reason}</span>
                                 </div>
                                 {aiExamDetails[q.id].optionsMeaning?.length > 0 && (
-                                  <div>
-                                    <strong className="text-indigo-700 dark:text-indigo-300">2. Nghĩa 4 đáp án:</strong>
-                                    <ul className="list-disc pl-5 mt-1 space-y-0.5">
-                                      {aiExamDetails[q.id].optionsMeaning.map((m, idx) => (
-                                        <li key={idx}>{m}</li>
-                                      ))}
-                                    </ul>
+                                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                    {aiExamDetails[q.id].optionsMeaning.map((m, idx) => (
+                                      <span
+                                        key={idx}
+                                        className="px-2 py-0.5 rounded bg-white/80 dark:bg-slate-900/80 border border-indigo-200/70 dark:border-indigo-800/70"
+                                      >
+                                        {m}
+                                      </span>
+                                    ))}
                                   </div>
                                 )}
-                                <div>
-                                  <strong className="text-indigo-700 dark:text-indigo-300">3. Ngữ pháp trong câu:</strong>{' '}
-                                  <span>{aiExamDetails[q.id].sentenceGrammar}</span>
-                                </div>
-                                <div>
-                                  <strong className="text-indigo-700 dark:text-indigo-300">4. Bản dịch mượt có phân tích:</strong>{' '}
-                                  <span>{aiExamDetails[q.id].translationWithAnalysis}</span>
-                                </div>
+                                {aiExamDetails[q.id].kanjiTips && (
+                                  <div>
+                                    <strong className="text-indigo-700 dark:text-indigo-300">Hán tự:</strong>{' '}
+                                    <span>{aiExamDetails[q.id].kanjiTips}</span>
+                                  </div>
+                                )}
+                                {aiExamDetails[q.id].sentenceTranslation && (
+                                  <div className="text-teal-800 dark:text-teal-300 font-semibold">
+                                    <strong>Dịch câu:</strong> {aiExamDetails[q.id].sentenceTranslation}
+                                  </div>
+                                )}
                               </div>
                             ) : (
-                              <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                              <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
                                 <button
                                   type="button"
                                   disabled={Boolean(aiLoadingMap[q.id])}
@@ -1065,8 +1070,8 @@ export const ExamPage: React.FC = () => {
                                   <Sparkles size={13} />
                                   <span>
                                     {aiLoadingMap[q.id]
-                                      ? 'AI Sensei đang phân tích 4 phần...'
-                                      : 'AI Sensei dịch mượt & phân tích chuyên sâu'}
+                                      ? 'AI Sensei đang giải thích...'
+                                      : 'AI Sensei giải thích & dịch câu'}
                                   </span>
                                 </button>
                                 {aiErrorMap[q.id] && (
