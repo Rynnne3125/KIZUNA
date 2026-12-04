@@ -705,7 +705,7 @@ export const kizunaService = {
   },
 
   async getExamCatalog(levelFilter = 'ALL'): Promise<Exam[]> {
-    const cacheKey = `kizuna_exam_catalog_v7_${levelFilter.toUpperCase()}`;
+    const cacheKey = `kizuna_exam_catalog_v8_${levelFilter.toUpperCase()}`;
     const cached = getSessionCache<Exam[]>(cacheKey);
     if (cached && Array.isArray(cached) && cached.length > 0) return cached;
 
@@ -760,7 +760,7 @@ export const kizunaService = {
 
   async getExamById(id: string): Promise<Exam | null> {
     if (!id) return null;
-    const cacheKey = `kizuna_exam_detail_v6_${id}`;
+    const cacheKey = `kizuna_exam_detail_v7_${id}`;
     const cleanLabel = (raw?: string) =>
       String(raw || '').replace(/\s*Thi\s*thử\s*/gi, ' ').replace(/\s{2,}/g, ' ').trim();
     const isValidExam = (ex: Exam | null | undefined): ex is Exam =>

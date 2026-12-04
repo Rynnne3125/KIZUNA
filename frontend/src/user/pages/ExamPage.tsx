@@ -25,7 +25,6 @@ import {
 import { kizunaService } from '../services/kizunaService';
 import { authService } from '../services/authService';
 import { progressService, UserExamResult } from '../services/progressService';
-import { aiSenseiService, AiExamExplainResult } from '../services/aiSenseiService';
 import { Exam } from '../types/kizuna';
 
 // Thời lượng thi chuẩn chính thức theo quy định JLPT (tính bằng phút)
@@ -88,48 +87,6 @@ export const ExamPage: React.FC = () => {
   const [secondsRemaining, setSecondsRemaining] = useState<number>(0);
   const [totalDurationSeconds, setTotalDurationSeconds] = useState<number>(0);
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
-
-  // Giải thích sâu & dịch mượt 4 phần qua AI Sensei (cache dùng chung Firestore)
-  const [aiExamDetails, setAiExamDetails] = useState<Record<string, AiExamExplainResult>>({});
-  const [aiLoadingMap, setAiLoadingMap] = useState<Record<string, boolean>>({});
-  const [aiErrorMap, setAiErrorMap] = useState<Record<string, string>>({});
-
-  const stripHtmlPlain = (html = '') =>
-    String(html)
-      .replace(/<rt>[\s\S]*?<\/rt>/gi, '')
-      .replace(/<rp>[\s\S]*?<\/rp>/gi, '')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-
-  const handleRequestAiExplain = async (q: any, qs: any) => {
-    if (!activeExam || aiLoadingMap[q.id]) return;
-    setAiLoadingMap(prev => ({ ...prev, [q.id]: true }));
-    setAiErrorMap(prev => ({ ...prev, [q.id]: '' }));
-    try {
-      const detail = await aiSenseiService.explainExamQuestion({
-        questionId: q.id,
-        examId: activeExam.id,
-        level: activeExam.level,
-        sectionTitle: stripHtmlPlain(qs.title || ''),
-        questionText: stripHtmlPlain(q.question || ''),
-        passageContext: stripHtmlPlain(q.content || qs.content || ''),
-        options: (q.options || []).map((o: any) => stripHtmlPlain(o.value || `Phương án ${o.id}`)),
-        correctAnswer: String(q.correctAnswer || '')
-      });
-      if (detail) {
-        setAiExamDetails(prev => ({ ...prev, [q.id]: detail }));
-      }
-    } catch {
-      setAiErrorMap(prev => ({
-        ...prev,
-        [q.id]: 'AI Sensei hiện tạm bận hoặc chưa cấu hình khóa Gemini. Hệ thống vẫn hiển thị đầy đủ phân tích từ điển bên trên.'
-      }));
-    } finally {
-      setAiLoadingMap(prev => ({ ...prev, [q.id]: false }));
-    }
-  };
 
   useEffect(() => {
     kizunaService.getAppCatalogStats().then((stats) => {
@@ -1005,7 +962,7 @@ export const ExamPage: React.FC = () => {
                                 <Lightbulb size={16} className="text-amber-500 mt-0.5 shrink-0" />
                                 <div className="min-w-0 flex-1">
                                   <div className="font-extrabold text-amber-800 dark:text-amber-400 text-xs mb-1">
-                                    Giải thích & Từ Hán tự:
+                                    Giải thích & Từ vựng / Hán tự:
                                   </div>
                                   <div className="kizuna-passage-html" dangerouslySetInnerHTML={{ __html: q.explanation }} />
                                 </div>
@@ -1017,70 +974,12 @@ export const ExamPage: React.FC = () => {
                                 <BookOpen size={16} className="text-teal-600 dark:text-teal-400 mt-0.5 shrink-0" />
                                 <div className="min-w-0 flex-1">
                                   <div className="font-extrabold text-teal-800 dark:text-teal-400 text-xs mb-1">
-                                    Dịch câu / Kịch bản:
+                                    Phân tích từ vựng · Ngữ pháp & Dịch câu:
                                   </div>
                                   <div className="kizuna-passage-html whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: q.script }} />
                                 </div>
                               </div>
                             ) : null}
-
-                            {/* AI Sensei giải thích súc tích & dịch câu (cache dùng chung Firestore v2) */}
-                            {aiExamDetails[q.id] ? (
-                              <div className="bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/80 rounded-lg p-3 space-y-1.5 text-xs text-slate-800 dark:text-slate-200">
-                                <div className="font-extrabold text-indigo-800 dark:text-indigo-300 flex items-center gap-1.5">
-                                  <Sparkles size={14} />
-                                  <span>AI Sensei giải thích & dịch câu</span>
-                                </div>
-                                <div>
-                                  <strong className="text-indigo-700 dark:text-indigo-300">Lý do:</strong>{' '}
-                                  <span>{aiExamDetails[q.id].reason}</span>
-                                </div>
-                                {aiExamDetails[q.id].optionsMeaning?.length > 0 && (
-                                  <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                    {aiExamDetails[q.id].optionsMeaning.map((m, idx) => (
-                                      <span
-                                        key={idx}
-                                        className="px-2 py-0.5 rounded bg-white/80 dark:bg-slate-900/80 border border-indigo-200/70 dark:border-indigo-800/70"
-                                      >
-                                        {m}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                                {aiExamDetails[q.id].kanjiTips && (
-                                  <div>
-                                    <strong className="text-indigo-700 dark:text-indigo-300">Hán tự:</strong>{' '}
-                                    <span>{aiExamDetails[q.id].kanjiTips}</span>
-                                  </div>
-                                )}
-                                {aiExamDetails[q.id].sentenceTranslation && (
-                                  <div className="text-teal-800 dark:text-teal-300 font-semibold">
-                                    <strong>Dịch câu:</strong> {aiExamDetails[q.id].sentenceTranslation}
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
-                                <button
-                                  type="button"
-                                  disabled={Boolean(aiLoadingMap[q.id])}
-                                  onClick={() => handleRequestAiExplain(q, qs)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 cursor-pointer transition-colors disabled:opacity-60"
-                                >
-                                  <Sparkles size={13} />
-                                  <span>
-                                    {aiLoadingMap[q.id]
-                                      ? 'AI Sensei đang giải thích...'
-                                      : 'AI Sensei giải thích & dịch câu'}
-                                  </span>
-                                </button>
-                                {aiErrorMap[q.id] && (
-                                  <span className="text-[11px] text-amber-700 dark:text-amber-400">
-                                    {aiErrorMap[q.id]}
-                                  </span>
-                                )}
-                              </div>
-                            )}
                           </div>
                         )}
                       </div>

@@ -7,6 +7,7 @@ const EXAMS_DIR = path.join(DOCS_DIR, 'exams');
 const SEED_PATH = path.join(DOCS_DIR, 'KIZUNA_NEJ_SEED_DATA.json');
 const SCRATCH_DIR = 'C:/Users/ACER/.gemini/antigravity/brain/35a4a47c-d3ee-4381-8057-771af4bfb6a7/scratch';
 const MAZII_CACHE_PATH = path.join(SCRATCH_DIR, 'mazii_cache.json');
+const ENVIT5_CACHE_PATH = path.join(SCRATCH_DIR, 'envit5_ja_vi_cache.json');
 const LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1'];
 
 const escHtml = (s = '') =>
@@ -193,6 +194,9 @@ function loadDictionaries(onjlptGrammar) {
   const mazii = fs.existsSync(MAZII_CACHE_PATH)
     ? JSON.parse(fs.readFileSync(MAZII_CACHE_PATH, 'utf8'))
     : { words: {}, kanji: {} };
+  const translations = fs.existsSync(ENVIT5_CACHE_PATH)
+    ? JSON.parse(fs.readFileSync(ENVIT5_CACHE_PATH, 'utf8'))
+    : {};
 
   const kanjiMap = new Map();
   for (const k of seed.kanji_dictionary || []) {
@@ -268,7 +272,10 @@ function loadDictionaries(onjlptGrammar) {
     const cleanM = cleanSurface(m.w || qWord);
     const phList = (m.p || '').split(/[\s,、]+/).map((p) => cleanSurface(p)).filter(Boolean);
     const minPre = Math.min(cleanQ.length, cleanM.length);
-    const sharesPrefix = minPre >= 2 && cleanQ.slice(0, minPre - 1) === cleanM.slice(0, minPre - 1);
+    const sharesPrefix =
+      minPre >= 2 &&
+      Math.abs(cleanQ.length - cleanM.length) <= 1 &&
+      cleanQ.slice(0, minPre - 1) === cleanM.slice(0, minPre - 1);
     if (!(cleanM === cleanQ || phList.includes(cleanQ) || sharesPrefix)) continue;
 
     const conciseMean = m.m
@@ -301,7 +308,12 @@ function loadDictionaries(onjlptGrammar) {
   const grammarList = [];
   const seenGram = new Set();
   const pushGrammar = (g) => {
-    const pats = String(g.pattern || '')
+    if (!g.pattern || /≠|の\s*違/.test(g.pattern)) return;
+    const cleanedPat = String(g.pattern)
+      .replace(/\[[^\]]*\]/g, '')
+      .replace(/（[^）]*）/g, '')
+      .replace(/\([^)]*\)/g, '');
+    const pats = cleanedPat
       .split(/[/／・|]/)
       .map((p) =>
         p
@@ -316,7 +328,7 @@ function loadDictionaries(onjlptGrammar) {
     if (seenGram.has(sig)) return;
     seenGram.add(sig);
     grammarList.push({
-      pattern: g.pattern,
+      pattern: g.pattern.replace(/\[[^\]]*\]/g, ''),
       titleVi: g.titleVi,
       structure: g.structure || '',
       keys: [...new Set(pats)],
@@ -326,8 +338,8 @@ function loadDictionaries(onjlptGrammar) {
   for (const g of onjlptGrammar) pushGrammar(g);
   grammarList.sort((a, b) => Math.max(...b.keys.map((k) => k.length)) - Math.max(...a.keys.map((k) => k.length)));
 
-  console.log(`Dicts ready: vocabKeys=${vocabMap.size}, kanji=${kanjiMap.size}, grammar=${grammarList.length}`);
-  return { kanjiMap, vocabMap, grammarList };
+  console.log(`Dicts ready: vocabKeys=${vocabMap.size}, kanji=${kanjiMap.size}, grammar=${grammarList.length}, translations=${Object.keys(translations).length}`);
+  return { kanjiMap, vocabMap, grammarList, translations };
 }
 
 function lookupVocab(word, dicts) {
@@ -429,6 +441,162 @@ function extractKanjiWordsInQuestion(q, corrValPlain, dicts, limit = 5) {
   return results;
 }
 
+function cleanStemForTranslation(rawHtml = '', corrVal = '') {
+  let s = stripToPlain(rawHtml).replace(/^[0-9０-９]+[.)．、\s]+/, '').trim();
+  if (!s || s === '番') return '';
+  const corrPlain = stripToPlain(corrVal);
+  if (corrPlain && /（[　\s\d]*）|\([\s\d]*\)|＿{2,}/.test(s)) {
+    s = s.replace(/（[　\s\d]*）|\([\s\d]*\)|＿{2,}/, corrPlain);
+  }
+  s = s.replace(/★/g, corrPlain || '＿');
+  return s.replace(/\s+/g, '').trim();
+}
+
+function extractKeySentenceVocab(sentence, dicts, limit = 5) {
+  if (!sentence) return [];
+  const PUNCT = /[、。？！「」（）()\[\]・\s　0-9０-９]/;
+  const PARTICLES = new Set(['は','が','を','に','で','へ','と','も','の','か','や','ね','よ','て']);
+  const SKIP = new Set(['これ','それ','あれ','どれ','この','その','あの','どの','ここ','そこ','あそこ','わたし','あなた','なに','なん','だれ','いつ','どこ','どう','なぜ','こと','もの','とき','ところ','ため','よう','です','ます','ました','ません','でした','ある','いる','する','なる','できる','いう','から','まで','より','ので','のに','けれど','しかし']);
+  const found = [];
+  const seen = new Set();
+  let i = 0;
+  let justMatchedEnd = -1;
+
+  while (i < sentence.length && found.length < limit) {
+    const ch = sentence[i];
+    if (PUNCT.test(ch)) {
+      i++;
+      justMatchedEnd = i;
+      continue;
+    }
+    const honor = sentence.slice(i).match(/^([\u30a0-\u30ff]{1,8}|[A-Za-z]{1,4}|[\u4e00-\u9faf]{1,3})(さん|くん|ちゃん|氏|先生|駅|市|社|村|町)/);
+    if (honor) {
+      i += honor[0].length;
+      justMatchedEnd = i;
+      continue;
+    }
+
+    const prevCh = i > 0 ? sentence[i - 1] : '';
+    const atCleanBoundary =
+      i === 0 ||
+      i === justMatchedEnd ||
+      PUNCT.test(prevCh) ||
+      hasKanji(prevCh) ||
+      /[\u30a0-\u30ff]/.test(prevCh);
+
+    let hit = null;
+    let skipLen = 0;
+    for (let len = Math.min(8, sentence.length - i); len >= 1; len--) {
+      const sub = sentence.slice(i, i + len);
+      if (PUNCT.test(sub)) continue;
+      if (len === 1 && !hasKanji(sub)) continue;
+      if (len === 1 && i + 1 < sentence.length && hasKanji(sentence[i + 1])) continue;
+      if (len >= 2 && /[はがをにでへとも]$/.test(sub) && !sub.endsWith('な')) continue;
+      if (isHiraganaOnly(sub) && !atCleanBoundary) continue;
+      if (SKIP.has(sub) && atCleanBoundary) {
+        skipLen = sub.length;
+        break;
+      }
+      if (seen.has(sub)) {
+        if ((hasKanji(sub) || atCleanBoundary) && dicts.vocabMap.has(sub)) {
+          skipLen = sub.length;
+          break;
+        }
+        continue;
+      }
+      const v = dicts.vocabMap.get(sub);
+      if (v && v.length) {
+        if (isHiraganaOnly(sub)) {
+          const nextCh = sentence[i + len] || '';
+          if (len < 3 && nextCh && !PUNCT.test(nextCh) && !PARTICLES.has(nextCh) && !hasKanji(nextCh)) continue;
+        }
+        if (hasKanji(sub) || /[\u30a0-\u30ff]{2,}/.test(sub) || len >= 2) {
+          hit = { word: sub, reading: v[0].reading, meaning: v[0].meaning.split(/[;；]/)[0].trim(), len };
+          break;
+        }
+      }
+    }
+    if (!hit && !skipLen && hasKanji(ch)) {
+      for (let len = Math.min(7, sentence.length - i); len >= 3; len--) {
+        const sub = sentence.slice(i, i + len);
+        if (PUNCT.test(sub)) continue;
+        const v = lookupVocab(sub, dicts);
+        if (v && v.meaning && !seen.has(v.term)) {
+          hit = { word: sub, reading: v.reading, meaning: v.meaning.split(/[;；]/)[0].trim(), len };
+          break;
+        }
+      }
+    }
+    if (hit) {
+      seen.add(hit.word);
+      found.push(hit);
+      i += hit.len;
+      justMatchedEnd = i;
+    } else if (skipLen > 0) {
+      i += skipLen;
+      justMatchedEnd = i;
+    } else {
+      i++;
+      if (atCleanBoundary && PARTICLES.has(ch)) {
+        justMatchedEnd = i;
+      }
+    }
+  }
+  return found;
+}
+
+function extractConciseGrammars(sentence, corrOptPlain, dicts, limit = 3) {
+  if (!sentence) return [];
+  const res = [];
+  const seen = new Set();
+  const seenKey = new Set();
+  const optClean = cleanSurface(corrOptPlain || '');
+  const optGram = optClean && optClean.length <= 12 ? matchGrammarForOption(corrOptPlain, dicts) : null;
+  if (optGram) {
+    seen.add(optGram.pattern);
+    for (const k of optGram.keys) seenKey.add(k);
+    res.push(`${optGram.pattern} (${optGram.titleVi})`);
+  }
+
+  for (const g of dicts.grammarList) {
+    if (res.length >= limit) break;
+    if (seen.has(g.pattern)) continue;
+    for (const key of g.keys) {
+      if (key.length < 2 || seenKey.has(key)) continue;
+      if (key === 'をもって' && /をもって[いた]/.test(sentence)) continue;
+      if (key.length === 2 && isHiraganaOnly(key) && !['から','まで','より','ほど','だけ','しか','ばかり','ため','のに','ので','ても','でも','なら','たら','つつ','まま','わけ','はず','そう','よう','たい'].includes(key)) {
+        continue;
+      }
+      if (key.length <= 3 && !isHiraganaOnly(key) && !hasKanji(key)) continue;
+      if (sentence.includes(key)) {
+        seen.add(g.pattern);
+        for (const k of g.keys) seenKey.add(k);
+        res.push(`${g.pattern} (${g.titleVi})`);
+        break;
+      }
+    }
+  }
+
+  const BASIC_STRUCTS = [
+    ['ています', '〜ています (đang diễn ra / trạng thái)'],
+    ['てください', '〜てください (hãy / vui lòng làm)'],
+    ['があります', '〜があります (có vật / sự việc)'],
+    ['がいます', '〜がいます (có người / động vật)'],
+    ['たいです', '〜たいです (muốn làm ~)'],
+    ['ましょう', '〜ましょう (hãy cùng ~)'],
+    ['から', '〜から (từ / bởi vì)'],
+    ['まで', '〜まで (đến ~)'],
+  ];
+  for (const [k, desc] of BASIC_STRUCTS) {
+    if (res.length >= limit) break;
+    if (sentence.includes(k) && !seen.has(k)) {
+      seen.add(k);
+      res.push(desc);
+    }
+  }
+  return res;
+}
+
 function buildConciseExplanation({ q, qs, legacy, dicts, compactLevel = 0 }) {
   const corrIdx = Number(q.correctAnswer) - 1;
   const corrOpt = q.options?.[corrIdx];
@@ -485,7 +653,7 @@ function buildConciseExplanation({ q, qs, legacy, dicts, compactLevel = 0 }) {
   }
   if (reasonHtml) blocks.push(reasonHtml);
 
-  // 2. Nghĩa các đáp án (chỉ hiển thị thông tin thật từ từ điển, cực gọn)
+  // 2. Nghĩa các đáp án
   if ((q.options || []).length > 0 && !isStar && !isDokkai && !isListening) {
     const optItems = [];
     for (const opt of q.options) {
@@ -510,7 +678,7 @@ function buildConciseExplanation({ q, qs, legacy, dicts, compactLevel = 0 }) {
     }
   }
 
-  // 3. Từ Hán tự trong câu (Hán tự · Hán Việt · Nghĩa Việt + Mẹo nhớ ghép chữ/bộ thủ)
+  // 3. Các từ Hán tự trong câu & Mẹo nhớ ghép chữ/bộ thủ
   if (compactLevel === 0) {
     const kanjiWords = extractKanjiWordsInQuestion(q, corrValPlain, dicts, isDokkai ? 3 : 5);
     if (kanjiWords.length > 0) {
@@ -522,10 +690,34 @@ function buildConciseExplanation({ q, qs, legacy, dicts, compactLevel = 0 }) {
     }
   }
 
+  // 4. Box Từ vựng trong câu -> Ngữ pháp -> Dịch câu (có sẵn luôn trong đáp án!)
+  const filledSentence = cleanStemForTranslation(q.question || '', corrValPlain);
+  const scriptRows = [];
+  if (!isListening && filledSentence) {
+    const vocabs = extractKeySentenceVocab(filledSentence, dicts, 5);
+    if (vocabs.length > 0) {
+      const vStr = vocabs
+        .map((v) => {
+          const rd = v.reading && v.reading !== v.word ? ` (${v.reading})` : '';
+          return `<b>${escHtml(v.word)}</b>${escHtml(rd)}: ${escHtml(v.meaning)}`;
+        })
+        .join(' · ');
+      scriptRows.push(`<div class="kz-script-row"><b>Từ vựng:</b> ${vStr}</div>`);
+    }
+    const grams = extractConciseGrammars(filledSentence, isDokkai || isListening ? '' : corrValPlain, dicts, 3);
+    if (grams.length > 0) {
+      scriptRows.push(`<div class="kz-script-row"><b>Ngữ pháp:</b> ${grams.map((g) => escHtml(g)).join(' · ')}</div>`);
+    }
+  }
+
+  const preTranslated = legacy?.script || (filledSentence && dicts.translations?.[filledSentence]) || '';
+  if (preTranslated) {
+    scriptRows.push(`<div class="kz-script-tr">Dịch câu: ${legacy?.script ? preTranslated : escHtml(preTranslated)}</div>`);
+  }
+
   return {
     explanation: blocks.join(''),
-    // CHỈ lưu bản dịch câu khi có nguồn thật xác thực (c72964c)
-    script: legacy?.script ? `<div class="kz-tr-main">${legacy.script}</div>` : '',
+    script: scriptRows.join(''),
   };
 }
 
