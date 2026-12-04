@@ -4,10 +4,10 @@ import { authService } from './authService';
 
 export interface AiExamExplainResult {
   questionId: string;
-  reasonAndKanji: string;
+  reason: string;
   optionsMeaning: string[];
-  sentenceGrammar: string;
-  translationWithAnalysis: string;
+  kanjiTips: string;
+  sentenceTranslation: string;
   model?: string;
   source?: string;
 }
@@ -284,7 +284,7 @@ export const aiSenseiService = {
     correctAnswer: string;
   }): Promise<AiExamExplainResult | null> {
     const safeId = params.questionId.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const localKey = `kizuna_ai_exam_exp_v1_${safeId}`;
+    const localKey = `kizuna_ai_exam_exp_v2_${safeId}`;
     try {
       const local = localStorage.getItem(localKey);
       if (local) return JSON.parse(local) as AiExamExplainResult;
@@ -293,7 +293,7 @@ export const aiSenseiService = {
     // 1. Check shared Firestore cache first
     if (db) {
       try {
-        const snap = await getDoc(doc(db, 'exam_ai_explanations', safeId));
+        const snap = await getDoc(doc(db, 'exam_ai_explanations_v2', safeId));
         if (snap.exists()) {
           const data = snap.data() as AiExamExplainResult;
           try { localStorage.setItem(localKey, JSON.stringify(data)); } catch {}
@@ -314,7 +314,7 @@ export const aiSenseiService = {
     }
     const envelope = await res.json();
     const data = envelope?.data as AiExamExplainResult | undefined;
-    if (!data || !data.reasonAndKanji) {
+    if (!data || !data.reason) {
       throw new Error('Không nhận được phân tích hợp lệ từ AI Sensei');
     }
     try { localStorage.setItem(localKey, JSON.stringify(data)); } catch {}
