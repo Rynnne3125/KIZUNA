@@ -1069,5 +1069,30 @@ body {
   color: #fcd34d !important;
 }
 
+.kz-script-row {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #334155;
+}
+.kz-script-row + .kz-script-row {
+  margin-top: 5px;
+}
+.kz-script-tr {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #cbd5e1;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f766e;
+}
+.dark .kz-script-row {
+  color: #cbd5e1 !important;
+}
+.dark .kz-script-tr {
+  border-top-color: #334155 !important;
+  color: #2dd4bf !important;
+}
+
+
 
 
