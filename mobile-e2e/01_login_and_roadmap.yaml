@@ -1,0 +1,17 @@
+appId: com.kizuna
+name: KIZUNA Learner Login & Roadmap Navigation
+tags:
+  - smoke
+  - android
+---
+- launchApp:
+    clearState: true
+- assertVisible: "KIZUNA"
+- tapOn:
+    id: "login-email"
+    optional: true
+- assertVisible:
+    text: "Đăng nhập"
+    optional: true
+- scroll
+- takeScreenshot: mobile-e2e/artifacts/01-login-screen

@@ -16,6 +16,9 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Admin AI governance endpoints for sandbox testing, audit appeal resolution, quota metrics, and runtime model config.
+ */
 @RestController
 @RequestMapping("/api/v1/admin")
 public class AdminAiController {

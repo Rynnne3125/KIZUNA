@@ -10,10 +10,10 @@
     --card-foreground: 222.2 84% 4.9%;
     --popover: 0 0% 100%;
     --popover-foreground: 222.2 84% 4.9%;
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
+    --primary: 161 94% 30%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 173 80% 32%;
+    --secondary-foreground: 0 0% 100%;
     --muted: 210 40% 96.1%;
     --muted-foreground: 215.4 16.3% 46.9%;
     --accent: 210 40% 96.1%;
@@ -33,9 +33,9 @@
     --card-foreground: 210 40% 98%;
     --popover: 222.2 84% 4.9%;
     --popover-foreground: 210 40% 98%;
-    --primary: 210 40% 98%;
+    --primary: 160 84% 39%;
     --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
+    --secondary: 173 80% 36%;
     --secondary-foreground: 210 40% 98%;
     --muted: 217.2 32.6% 17.5%;
     --muted-foreground: 215 20.2% 65.1%;
@@ -66,12 +66,12 @@
    ========================================================================== */
 
 :root {
-  --primary: #16a34a;
-  --primary-hover: #15803d;
+  --kizuna-primary: #059669;
+  --primary-hover: #047857;
   --primary-light: #ecfdf5;
-  --primary-glow: rgba(22, 163, 74, 0.18);
+  --primary-glow: rgba(5, 150, 105, 0.18);
   
-  --secondary: #0d9488;
+  --kizuna-secondary: #0d9488;
   --secondary-light: #f0fdfa;
   
   --success: #10b981;
@@ -195,7 +195,7 @@ body {
   text-decoration: none;
 }
 .btn-primary {
-  background: var(--primary);
+  background: var(--kizuna-primary);
   color: #ffffff;
 }
 .btn-primary:hover {
@@ -233,11 +233,11 @@ body {
 }
 .badge-primary {
   background: var(--primary-light);
-  color: var(--primary);
+  color: var(--kizuna-primary);
 }
 .badge-secondary {
   background: var(--secondary-light);
-  color: var(--secondary);
+  color: var(--kizuna-secondary);
 }
 .badge-success {
   background: var(--success-light);

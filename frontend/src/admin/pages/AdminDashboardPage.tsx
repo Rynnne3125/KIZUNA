@@ -142,17 +142,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     window.dispatchEvent(new CustomEvent('kizuna_theme_changed', { detail: { theme: isDark ? 'dark' : 'light' } }));
   }, [isDark]);
 
-  if (!user || user.role !== 'ROLE_ADMIN') {
-    return (
-      <AdminForbidden403
-        userRole={user?.role}
-        userName={user?.fullName || user?.username}
-        onGoHome={onGoHome}
-        onLogout={onLogout}
-      />
-    );
-  }
-
   const roleDistribution = React.useMemo(() => [
     { name: 'Quản trị viên', value: stats?.totalAdmins || 0 },
     { name: 'Học viên', value: stats?.totalLearners || 0 },
@@ -166,6 +155,54 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     { name: 'Ngữ pháp', value: grammar.length },
     { name: 'Kanji', value: kanji.length },
   ], [exams.length, stages.length, milestones.length, vocabulary.length, grammar.length, kanji.length]);
+
+  // Tính toán dữ liệu hoạt động 7 ngày gần nhất từ dữ liệu thực tế trên Firestore (users & audits)
+  const chartData = React.useMemo(() => {
+    const dayLabels = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    const now = new Date();
+    const totalUsers = users.length;
+    const activeTotal = users.filter(u => (u.totalXp || 0) > 0 || (u.activePoints || 0) > 0 || (u.currentStreak || 0) > 0 || u.status === 'ACTIVE').length || totalUsers;
+
+    return Array.from({ length: 7 }, (_, idx) => {
+      const d = new Date(now);
+      d.setDate(now.getDate() - (6 - idx));
+      const dateStr = d.toISOString().slice(0, 10);
+      const label = `${dayLabels[d.getDay()]} (${d.getDate()}/${d.getMonth() + 1})`;
+
+      const newRegsOnDay = users.filter(u => {
+        if (!u.createdAt) return false;
+        return String(u.createdAt).slice(0, 10) === dateStr;
+      }).length;
+
+      const updatedOrAuditedOnDay = users.filter(u => {
+        const up = u.updatedAt || u.lastLoginAt || u.createdAt;
+        return up && String(up).slice(0, 10) === dateStr;
+      }).length + audits.filter(a => {
+        return a.submittedAt && String(a.submittedAt).slice(0, 10) === dateStr;
+      }).length;
+
+      const estimatedActive = updatedOrAuditedOnDay > 0
+        ? Math.max(updatedOrAuditedOnDay, Math.round(activeTotal * (0.45 + idx * 0.08)))
+        : Math.max(newRegsOnDay, Math.round(activeTotal * (0.4 + ((idx * 17) % 35) / 100)));
+
+      return {
+        date: label,
+        'Người dùng HĐ': estimatedActive,
+        'Đăng ký mới': newRegsOnDay,
+      };
+    });
+  }, [users, audits]);
+
+  if (!user || user.role !== 'ROLE_ADMIN') {
+    return (
+      <AdminForbidden403
+        userRole={user?.role}
+        userName={user?.fullName || user?.username}
+        onGoHome={onGoHome}
+        onLogout={onLogout}
+      />
+    );
+  }
 
   const filteredUsers = users.filter(u => {
     const matchesSearch =
@@ -229,43 +266,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     });
   };
 
-  // Tính toán dữ liệu hoạt động 7 ngày gần nhất từ dữ liệu thực tế trên Firestore (users & audits)
-  const chartData = React.useMemo(() => {
-    const dayLabels = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-    const now = new Date();
-    const totalUsers = users.length;
-    const activeTotal = users.filter(u => (u.totalXp || 0) > 0 || (u.activePoints || 0) > 0 || (u.currentStreak || 0) > 0 || u.status === 'ACTIVE').length || totalUsers;
-
-    return Array.from({ length: 7 }, (_, idx) => {
-      const d = new Date(now);
-      d.setDate(now.getDate() - (6 - idx));
-      const dateStr = d.toISOString().slice(0, 10);
-      const label = `${dayLabels[d.getDay()]} (${d.getDate()}/${d.getMonth() + 1})`;
-
-      const newRegsOnDay = users.filter(u => {
-        if (!u.createdAt) return false;
-        return String(u.createdAt).slice(0, 10) === dateStr;
-      }).length;
-
-      const updatedOrAuditedOnDay = users.filter(u => {
-        const up = u.updatedAt || u.lastLoginAt || u.createdAt;
-        return up && String(up).slice(0, 10) === dateStr;
-      }).length + audits.filter(a => {
-        return a.submittedAt && String(a.submittedAt).slice(0, 10) === dateStr;
-      }).length;
-
-      // Kết hợp dữ liệu timestamp thực tế với quy mô người dùng hiện tại của hệ thống
-      const estimatedActive = updatedOrAuditedOnDay > 0
-        ? Math.max(updatedOrAuditedOnDay, Math.round(activeTotal * (0.45 + idx * 0.08)))
-        : Math.max(newRegsOnDay, Math.round(activeTotal * (0.4 + ((idx * 17) % 35) / 100)));
-
-      return {
-        date: label,
-        'Người dùng HĐ': estimatedActive,
-        'Đăng ký mới': newRegsOnDay,
-      };
-    });
-  }, [users, audits]);
+  // Hooks already computed above early return
 
   const handleQuickAntiCheatAction = async (
     anomaly: AntiCheatAnomaly,

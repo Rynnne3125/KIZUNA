@@ -443,7 +443,7 @@ export const RoadmapQuestRunner: React.FC<RoadmapQuestRunnerProps> = ({
     }
 
     // 2. Fallback sinh câu hỏi từ srsCards hoặc vocabList (đảm bảo luôn có 4 đáp án A/B/C/D ngẫu nhiên)
-    const sourceItems = displayVocabList.length >= 4 ? displayVocabList : vocabList;
+    const sourceItems: any[] = displayVocabList.length >= 4 ? displayVocabList : vocabList;
     if (sourceItems.length < 2) return [];
     const pool = shuffleArray(sourceItems);
     const selected = pool.slice(0, Math.min(8, pool.length));
@@ -708,8 +708,8 @@ export const RoadmapQuestRunner: React.FC<RoadmapQuestRunnerProps> = ({
   const handleCheckScramble = () => {
     if (!currentScramble) return;
     const constructed = userTokens.join('');
-    const targetClean = currentScramble.original.replace(/[。？！?!]+$/g, '').replace(/[\s　]+/g, '');
-    const userClean = constructed.replace(/[。？！?!]+$/g, '').replace(/[\s　]+/g, '');
+    const targetClean = currentScramble.original.replace(/[。？！?!]+$/g, '').replace(/[\s\u3000]+/g, '');
+    const userClean = constructed.replace(/[。？！?!]+$/g, '').replace(/[\s\u3000]+/g, '');
 
     const correct = userClean === targetClean;
     setScramblePassed(correct);

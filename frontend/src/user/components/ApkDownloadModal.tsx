@@ -20,8 +20,6 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
   onClose,
   defaultTab
 }) => {
-  // Không hiển thị modal khi đang ở trong app native/APK
-  if (!isOpen || isNativeApp()) return null;
   // Tự động nhận diện thiết bị đang truy cập
   const detectPlatform = (): PlatformTab => {
     if (defaultTab) return defaultTab;
@@ -67,6 +65,9 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
   }, []);
+
+  // Không hiển thị modal khi đang ở trong app native/APK (đặt sau toàn bộ hooks)
+  if (!isOpen || isNativeApp()) return null;
 
   const handleInstallPwa = async () => {
     if (deferredPrompt) {

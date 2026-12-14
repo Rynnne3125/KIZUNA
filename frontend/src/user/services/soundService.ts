@@ -245,7 +245,7 @@ class SoundService {
       const url = sources[sourceIndex++];
       try {
         const audio = document.createElement('audio');
-        audio.referrerPolicy = 'no-referrer';
+        audio.setAttribute('referrerpolicy', 'no-referrer');
         audio.preload = 'auto';
         audio.src = url;
         audio.playbackRate = rate;

@@ -1,8 +1,9 @@
 # ⚙️ KIẾN TRÚC KỸ THUẬT HỆ THỐNG & ĐẶC TẢ API (SYSTEM ARCHITECTURE & API SPECS)
 ## DỰ ÁN: KIZUNA (絆) - HỆ THỐNG HỌC TIẾNG NHẬT ĐA NỀN TẢNG HỖ TRỢ BỞI AI
 **Hệ thống:** KIZUNA Technical Specification  
-**Phiên bản:** v3.0.0 (Bản Chuẩn Hóa Toàn Diện)  
-**Ngày cập nhật:** 2026-11-23  
+**Phiên bản:** v3.1.0 (Đồng bộ thực tế 14 Controllers & OpenAPI)  
+**Ngày cập nhật:** 2026-12-14  
+**Đặc tả OpenAPI đầy đủ:** [openapi.yaml](api/openapi.yaml)  
 
 ---
 
@@ -13,8 +14,8 @@ KIZUNA được xây dựng theo kiến trúc phân tán hiện đại, tách bi
 ```mermaid
 graph TB
     subgraph "CLIENT TIER (ĐA NỀN TẢNG)"
-        WebClient["React 19 + TypeScript + Vite<br>(Single Page App / PWA)"]
-        MobileClient["Capacitor Android APK<br>(Đóng gói Native WebView)"]
+        WebClient["React 18.3 + TypeScript + Vite<br>(Single Page App / PWA)"]
+        MobileClient["Capacitor 6.2 Android APK<br>(Đóng gói Native WebView)"]
     end
 
     subgraph "GATEWAY & SECURITY"
@@ -105,57 +106,62 @@ Hệ thống tích hợp Google Gemini API phục vụ chẩn đoán năng lực
 
 ## 📚 4. DANH MỤC RESTFUL API ENDPOINTS CHI TIẾT
 
-### 4.1. Phân Hệ Xác Thực & Tài Khoản (Authentication APIs)
+### 4.1. Phân Hệ Xác Thực, Trạng Thái & Hệ Thống (Auth & System APIs)
 | Method | Endpoint | Quyền hạn | Mô tả chức năng |
 | :---: | :--- | :---: | :--- |
-| `POST` | `/api/v1/auth/login` | Public | Đăng nhập tài khoản, trả về JWT Token và thông tin User. |
-| `POST` | `/api/v1/auth/register` | Public | Đăng ký tài khoản học viên mới. |
+| `POST` | `/api/v1/auth/login` | Public | Đăng nhập bằng username hoặc email, trả về JWT Token. |
+| `POST` | `/api/v1/auth/firebase-exchange` | Public | Đổi Firebase ID Token lấy KIZUNA JWT phiên backend. |
 | `GET` | `/api/v1/auth/me` | Auth | Lấy thông tin tài khoản hiện tại từ Token. |
 | `GET` | `/api/v1/health` | Public | Kiểm tra trạng thái sống của Server. |
+| `GET` | `/api/v1/health/firestore` | Public | Kiểm tra cấu hình kết nối Firestore. |
+| `GET` | `/api/v1/system/status` | Public | Trạng thái bảo trì (`maintenanceMode`) và cờ tính năng. |
 
-### 4.2. Phân Hệ Học Viên & Tiến Trình (User Journey APIs)
+### 4.2. Phân Hệ Học Viên & Tiến Trình (User Journey & Curriculum APIs)
 | Method | Endpoint | Quyền hạn | Mô tả chức năng |
 | :---: | :--- | :---: | :--- |
-| `GET` | `/api/v1/user/journey/map` | `ROLE_USER` | Lấy toàn bộ 4 chặng và 28 mốc kèm trạng thái cá nhân (`LOCKED`, `UNLOCKED`, `COMPLETED`). |
-| `GET` | `/api/v1/user/milestones/{id}/quests` | `ROLE_USER` | Lấy chi tiết 4 bài học Quests của mốc (chỉ mở khi mốc không bị khóa). |
-| `POST` | `/api/v1/user/milestones/{id}/quests/{index}/submit` | `ROLE_USER` | Nộp bài Quest, tính điểm thưởng XP & Active Points, mở khóa mốc tiếp theo. |
-| `GET` | `/api/v1/user/srs/today` | `ROLE_USER` | Lấy danh sách thẻ từ vựng/kanji đến hạn ôn tập hôm nay theo SM-2. |
-| `POST` | `/api/v1/user/srs/{itemId}/review` | `ROLE_USER` | Gửi đánh giá độ nhớ thẻ (0-5 sao), tính lại `intervalDays` và `easeFactor`. |
-| `GET` | `/api/v1/leaderboard` | Public/Auth | Bảng xếp hạng Top 50 học viên theo Điểm Năng Động. |
+| `GET` | `/api/v1/curriculum/stages`, `/milestones` | Auth | Lấy danh mục chặng, mốc, từ vựng, kanji, ngữ pháp dùng chung. |
+| `GET` | `/api/v1/user/journey/map` | `ROLE_USER` | Lấy toàn bộ chặng và mốc kèm trạng thái cá nhân (`LOCKED`, `UNLOCKED`, `COMPLETED`). |
+| `GET` | `/api/v1/user/milestones/{id}/quests` | `ROLE_USER` | Lấy chi tiết bài học Quests của mốc đã mở khóa. |
+| `POST` | `/api/v1/user/milestones/{milestoneId}/quests/{questIndex}/submit` | `ROLE_USER` | Nộp bài Quest, tính điểm XP & Active Points, mở khóa mốc kế tiếp. |
+| `GET` | `/api/v1/user/profile` | `ROLE_USER` | Lấy hồ sơ tiến độ cá nhân của học viên. |
+| `GET` | `/api/v1/user/srs/today`, `/all` | `ROLE_USER` | Lấy danh sách thẻ SM-2 đến hạn hôm nay hoặc toàn bộ hàng đợi. |
+| `POST` | `/api/v1/user/srs/{itemId}/review` | `ROLE_USER` | Gửi đánh giá độ nhớ thẻ (0-5), tính lại `intervalDays` và `easeFactor`. |
+| `GET` | `/api/v1/leaderboard` | Auth | Bảng xếp hạng học viên theo Điểm Năng Động. |
 
-### 4.3. Phân Hệ AI Chẩn Đoán Xếp Lớp (AI Placement API)
+### 4.3. Phân Hệ AI Xếp Lớp & AI Sensei (AI Endpoints)
 | Method | Endpoint | Quyền hạn | Mô tả chức năng |
 | :---: | :--- | :---: | :--- |
-| `POST` | `/api/v1/placement/assessment` | Public/Auth | Gửi kết quả trắc nghiệm lên Gemini, nhận đề xuất mốc xuất phát và độ tin cậy. |
+| `POST` | `/api/v1/placement/assessment` | Public/Auth | Gửi điểm tổng hợp ẩn danh lên Gemini, nhận mốc xuất phát và độ tin cậy. |
+| `POST` | `/api/v1/ai/sensei/evaluate` | Public/Auth | Chấm câu tiếng Nhật viết tự do Quest 4 theo Whitelist của mốc (có fallback nội bộ). |
+| `POST` | `/api/v1/ai/appeals` | Public/Auth | Học viên gửi khiếu nại kết quả chấm AI (`PENDING` trong `ai_evaluation_audits`). |
 
-### 4.4. Phân Hệ Quản Trị Giáo Trình & Gameplay (Admin Curriculum APIs)
+### 4.4. Phân Hệ Quản Trị Giáo Trình & Sao Lưu (Admin Curriculum APIs)
 | Method | Endpoint | Quyền hạn | Mô tả chức năng |
 | :---: | :--- | :---: | :--- |
-| `GET, POST, PUT, DELETE` | `/api/v1/admin/stages` | `ROLE_ADMIN` | Toàn quyền CRUD 4 Chặng học. |
-| `GET, POST, PUT, DELETE` | `/api/v1/admin/milestones` | `ROLE_ADMIN` | Toàn quyền CRUD 28 Cột mốc. |
-| `PATCH` | `/api/v1/admin/milestones/{id}/status` | `ROLE_ADMIN` | Bật/tắt hiển thị mốc (`isActive: true/false`). |
+| `GET, POST, PUT, DELETE` | `/api/v1/admin/stages`, `/milestones`, `/quests` | `ROLE_ADMIN` | CRUD Chặng, Cột mốc và Quests. |
+| `PATCH` | `/api/v1/admin/milestones/{id}/status` | `ROLE_ADMIN` | Bật/tắt hiển thị mốc (`active: true/false`). |
 | `PUT` | `/api/v1/admin/milestones/{id}/gameplay-config` | `ROLE_ADMIN` | Cân bằng điểm `xpReward`, `activePointsReward`, mốc tiên quyết. |
-| `GET, POST, PUT, DELETE` | `/api/v1/admin/vocabulary` | `ROLE_ADMIN` | Quản lý kho 728+ từ vựng. |
-| `GET, POST, PUT, DELETE` | `/api/v1/admin/kanji` | `ROLE_ADMIN` | Quản lý kho 300 Chữ Hán mục tiêu. |
-| `GET` | `/api/v1/admin/milestones/{id}/whitelist` | `ROLE_ADMIN` | Trích xuất 26 từ vựng & mẫu câu làm Whitelist tri thức cho AI. |
-| `POST` | `/api/v1/admin/milestones/{id}/whitelist/item` | `ROLE_ADMIN` | Bổ sung nhanh 1 từ vựng vào Whitelist mốc. |
+| `GET, POST, PUT, DELETE` | `/api/v1/admin/vocabulary`, `/kanji`, `/grammar`, `/exams` | `ROLE_ADMIN` | Quản lý kho từ vựng, kanji, ngữ pháp, đề thi JLPT (kèm `/bulk` import). |
+| `GET, POST` | `/api/v1/admin/milestones/{id}/whitelist` | `ROLE_ADMIN` | Trích xuất và bổ sung từ vựng vào Whitelist tri thức cho AI. |
+| `GET, POST` | `/api/v1/admin/curriculum/backup`, `/restore-seed` | `ROLE_ADMIN` | Sao lưu snapshot JSON và khôi phục giáo trình chuẩn từ seed. |
 
-### 4.5. Phân Hệ Quản Trị Học Viên & Anti-Cheat (Admin User Operations)
+### 4.5. Phân Hệ Quản Trị Học Viên & Vận Hành (Admin Users & Operations)
 | Method | Endpoint | Quyền hạn | Mô tả chức năng |
 | :---: | :--- | :---: | :--- |
-| `GET, POST, PUT, DELETE` | `/api/v1/admin/users` | `ROLE_ADMIN` | Toàn quyền CRUD tài khoản người dùng Firestore. |
-| `PUT` | `/api/v1/admin/users/{uid}/role` | `ROLE_ADMIN` | Chuyển đổi vai trò `ROLE_ADMIN` $\leftrightarrow$ `ROLE_USER`. |
-| `PUT` | `/api/v1/admin/users/{uid}/status` | `ROLE_ADMIN` | Khóa hoặc kích hoạt tài khoản (`enabled: true/false`). |
-| `POST` | `/api/v1/admin/users/{uid}/reset-streak` | `ROLE_ADMIN` | Reset chuỗi streak về 0 khi phát hiện gian lận đổi giờ hệ thống. |
-| `POST` | `/api/v1/admin/users/{uid}/adjust-points` | `ROLE_ADMIN` | Can thiệp cộng/trừ Điểm Năng Động (Active Points) ảo. |
-| `GET` | `/api/v1/admin/users/{uid}/learning-dossier` | `ROLE_ADMIN` | Thanh tra hồ sơ học tập: Mốc đã xong, thẻ SM-2, từ hay làm sai. |
+| `GET, POST, PUT, DELETE` | `/api/v1/admin/users` | `ROLE_ADMIN` | Quản lý tài khoản người dùng. |
+| `PUT` | `/api/v1/admin/users/{id}/role`, `/status` | `ROLE_ADMIN` | Chuyển đổi vai trò hoặc khóa/kích hoạt tài khoản. |
+| `POST` | `/api/v1/admin/users/{id}/reset-streak`, `/adjust-points` | `ROLE_ADMIN` | Reset streak hoặc điều chỉnh Điểm Năng Động kèm lý do. |
+| `GET` | `/api/v1/admin/users/{id}/learning-dossier` | `ROLE_ADMIN` | Thanh tra hồ sơ học tập: Mốc đã xong, thẻ SM-2, từ hay làm sai. |
+| `GET, POST` | `/api/v1/admin/activity-logs` | `ROLE_ADMIN` | Xem và ghi nhật ký thao tác của quản trị viên. |
+| `GET` | `/api/v1/admin/anti-cheat/anomalies` | `ROLE_ADMIN` | Quét tự động các tài khoản có dấu hiệu gian lận streak/điểm. |
+| `GET, PUT` | `/api/v1/admin/settings` | `ROLE_ADMIN` | Bật/tắt chế độ bảo trì hệ thống và cấu hình vận hành. |
 
 ### 4.6. Phân Hệ Giám Sát AI & Phân Tích (Admin AI & Analytics APIs)
 | Method | Endpoint | Quyền hạn | Mô tả chức năng |
 | :---: | :--- | :---: | :--- |
 | `POST` | `/api/v1/admin/ai/sandbox-test` | `ROLE_ADMIN` | Thử nghiệm Prompt AI với Whitelist và đo độ trễ Latency. |
-| `GET` | `/api/v1/admin/ai/audit-queue` | `ROLE_ADMIN` | Lấy hàng đợi khiếu nại của học viên. |
-| `POST` | `/api/v1/admin/ai/audit-queue/{id}/resolve` | `ROLE_ADMIN` | Phê duyệt (hoàn điểm cho học viên) hoặc từ chối khiếu nại. |
-| `GET` | `/api/v1/admin/ai/metrics` | `ROLE_ADMIN` | Báo cáo số lượt gọi AI, chi phí token ước tính, lỗi 429. |
-| `GET` | `/api/v1/admin/analytics/drop-off-funnel` | `ROLE_ADMIN` | Dữ liệu phễu rơi rụng học viên từ Mốc 1 đến Mốc 28. |
+| `GET, POST` | `/api/v1/admin/ai/audit-queue`, `/{id}/resolve` | `ROLE_ADMIN` | Duyệt (hoàn điểm) hoặc từ chối khiếu nại AI của học viên. |
+| `GET` | `/api/v1/admin/ai/metrics`, `/placement-monitor` | `ROLE_ADMIN` | Báo cáo quota ngày, phân bổ độ tin cậy, phân bổ cấp độ và latency. |
+| `GET, PUT` | `/api/v1/admin/ai/config` | `ROLE_ADMIN` | Đọc và cập nhật model Gemini, `dailyLimit`, timeout và system prompt. |
+| `GET` | `/api/v1/admin/analytics/drop-off-funnel`, `/hardest-items` | `ROLE_ADMIN` | Phễu rơi rụng theo cột mốc và danh sách từ vựng/kanji hay sai nhất. |
 | `GET` | `/api/v1/admin/analytics/hardest-items` | `ROLE_ADMIN` | Báo cáo Top Từ vựng và Kanji có tỷ lệ làm sai cao nhất. |

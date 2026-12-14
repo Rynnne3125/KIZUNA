@@ -55,6 +55,8 @@ yarn-error.log*
 .firebase/
 *firebase-google-services*.json
 *firestore-google-service*.json
+*firebase-service-account*.json
+**/*service-account*.json
 **/firebase-google-services.json
 **/google-services.json
 
@@ -70,15 +72,32 @@ frontend/public/data/
 
 ### Environment Variables ###
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!frontend/.env.example
 frontend/.env
-frontend/.env.local
-frontend/.env.*.local
+frontend/.env.*
+!frontend/.env.example
 
 
 
-### Security & SSH Keys ###
+### Security, Certificates & SSH Keys ###
 *.pem
+**/*.pem
 *.key
+**/*.key
+*.ppk
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+
+### E2E Test Artifacts ###
+playwright-report/
+test-results/
+frontend/playwright-report/
+frontend/test-results/
+mobile-e2e/artifacts/
 

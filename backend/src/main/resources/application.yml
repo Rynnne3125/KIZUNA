@@ -1,5 +1,5 @@
 server:
-  port: 3000
+  port: ${SERVER_PORT:3000}
 
 spring:
   application:
@@ -7,10 +7,14 @@ spring:
 
 kizuna:
   jwt:
-    # 256-bit secret key in base64/hex for HMAC-SHA256
-    secret: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
-    expiration-ms: 86400000 # 24 hours in milliseconds
+    # Override KIZUNA_JWT_SECRET in production with a 256-bit base64 secret
+    secret: ${KIZUNA_JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+    expiration-ms: ${KIZUNA_JWT_EXPIRATION_MS:86400000}
+  security:
+    seed-demo-users: ${KIZUNA_SEED_DEMO_USERS:true}
+  cors:
+    allowed-origins: ${KIZUNA_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,https://kizuna-thanhphongit.duckdns.org,https://kizuna-6756a.web.app,https://ebook-fdc02.web.app,capacitor://localhost,http://localhost}
   firebase:
-    project-id: "ebook-fdc02"
-    service-account-path: "firebase-service-account.json"
-    database-url: "https://ebook-fdc02-default-rtdb.firebaseio.com"
+    project-id: ${FIREBASE_PROJECT_ID:ebook-fdc02}
+    service-account-path: ${FIREBASE_SERVICE_ACCOUNT_PATH:firebase-service-account.json}
+    database-url: ${FIREBASE_DATABASE_URL:https://ebook-fdc02-default-rtdb.firebaseio.com}

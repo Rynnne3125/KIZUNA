@@ -9,25 +9,39 @@ Tài liệu này lưu lại toàn bộ quy trình thiết lập, vận hành và
 * **Nhà cung cấp:** AWS EC2 (Ubuntu 24.04 LTS)
 * **Public IP cố định (Elastic IP):** `15.135.17.96`
 * **User đăng nhập:** `ubuntu`
-* **File khóa bí mật (SSH Key):** `backend/src/main/resources/kizuna-key.pem`
+* **File khóa bí mật (SSH Key):** Lưu bên ngoài repository (ví dụ `~/.ssh/kizuna-key.pem`, **không bao giờ** commit vào Git)
 * **Tên miền chính thức (HTTPS Bảo mật):** `https://kizuna-thanhphongit.duckdns.org`
 * **Tự động chuyển hướng:** Mọi truy cập HTTP `http://kizuna-thanhphongit.duckdns.org` tự động chuyển sang `https://...`
 * **GitHub Repository:** `https://github.com/Rynnne3125/KIZUNA.git` (Nhánh: `develop`)
 
 ---
 
-## 🔑 2. Cách Kết Nối Vào Máy Chủ Từ Máy Tính Cá Nhân
+## 🔑 2. Cách Thiết Lập Khóa Mới & Kết Nối Vào Máy Chủ
 
-Mở **PowerShell** tại thư mục dự án trên máy tính của bạn và chạy:
+1. **Lưu khóa `.pem` mới ngoài repository** (ví dụ `C:\Users\<USER>\.ssh\kizuna-key.pem`) và phân quyền chỉ đọc cho user hiện tại trên Windows PowerShell:
+   ```powershell
+   New-Item -ItemType Directory -Force -Path "$HOME\.ssh" | Out-Null
+   Move-Item "$HOME\Downloads\<ten-file-key-moi>.pem" "$HOME\.ssh\kizuna-key.pem"
+   icacls.exe "$HOME\.ssh\kizuna-key.pem" /reset
+   icacls.exe "$HOME\.ssh\kizuna-key.pem" /grant:r "$($env:USERNAME):(R)"
+   icacls.exe "$HOME\.ssh\kizuna-key.pem" /inheritance:r
+   ```
 
-```powershell
-ssh -i "backend\src\main\resources\kizuna-key.pem" ubuntu@15.135.17.96
-```
+2. **Cập nhật Public Key trên EC2 đang chạy (quan trọng):** Việc xóa Key Pair trên AWS Console **không tự xóa public key cũ** trong `/home/ubuntu/.ssh/authorized_keys` của instance đang chạy. Hãy trích xuất public key từ file `.pem` mới rồi cập nhật qua **AWS Console → EC2 → Connect → EC2 Instance Connect**:
+   ```powershell
+   # Chạy trên máy cá nhân để lấy chuỗi public key (ssh-rsa ... hoặc ssh-ed25519 ...)
+   ssh-keygen -y -f "$HOME\.ssh\kizuna-key.pem"
+   ```
+   Sau đó trong phiên EC2 Instance Connect trên máy chủ (`ubuntu@...`), ghi đè `~/.ssh/authorized_keys` bằng đúng chuỗi public key mới để vô hiệu hóa hoàn toàn khóa cũ:
+   ```bash
+   echo "<CHUOI_PUBLIC_KEY_MOI>" > ~/.ssh/authorized_keys
+   chmod 600 ~/.ssh/authorized_keys
+   ```
 
-*(Nếu báo lỗi quyền file `.pem`, chạy lệnh sau để phân quyền lại):*
-```powershell
-icacls.exe .\backend\src\main\resources\kizuna-key.pem /reset ; icacls.exe .\backend\src\main\resources\kizuna-key.pem /grant:r "$($env:USERNAME):(R)" ; icacls.exe .\backend\src\main\resources\kizuna-key.pem /inheritance:r
-```
+3. **Kết nối SSH từ PowerShell:**
+   ```powershell
+   ssh -i "$HOME\.ssh\kizuna-key.pem" ubuntu@15.135.17.96
+   ```
 
 ---
 

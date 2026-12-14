@@ -1,8 +1,8 @@
 # 🗄️ THIẾT KẾ CƠ SỞ DỮ LIỆU & LƯỢC ĐỒ THỰC THỂ (DATABASE ARCHITECTURE & ERD)
 ## DỰ ÁN: KIZUNA (絆) - HỆ THỐNG HỌC TIẾNG NHẬT ĐA NỀN TẢNG HỖ TRỢ BỞI AI
 **Hệ quản trị CSDL:** Google Cloud Firestore (NoSQL Document Store)  
-**Phiên bản:** v3.0.0 (Bản Chuẩn Hóa Toàn Diện)  
-**Ngày cập nhật:** 2026-11-23  
+**Phiên bản:** v3.1.0 (Đồng bộ Seed 34 Chặng / 182 Mốc & Firestore Rules)  
+**Ngày cập nhật:** 2026-12-14  
 
 ---
 
@@ -16,13 +16,13 @@ Hệ thống cơ sở dữ liệu KIZUNA được tổ chức thành **4 phân v
 ├──────────────────────────────────┬─────────────────────────────────┬─────────────────────────────┤
 │ 1. GIÁO TRÌNH TĨNH GỐC           │ 2. ĐỊNH DANH & PHÂN QUYỀN       │ 3. TIẾN TRÌNH CÁCH LY       │
 │ (Master Curriculum - Read Only)  │ (Identity & RBAC)               │ (User Progress - Read/Write)│
-│ • stages (4 chặng)               │ • users                         │ • user_progress             │
-│ • milestones (28 mốc)            │                                 │ • user_srs_items (SM-2)     │
-│ • milestone_quests (112 bài)     │                                 │ • leaderboard (Xếp hạng)    │
-│ • vocabulary_items (728+ từ)     │                                 │                             │
-│ • kanji_dictionary (300 chữ Hán) │                                 │ 4. GIÁM SÁT AI (AUDIT)      │
-│ • grammar_items (30 cấu trúc)    │                                 │ • ai_evaluation_audits      │
-│ • jlpt_exam_catalog (Kho đề thi) │                                 │                             │
+│ • stages (34 chặng N5-N3)        │ • users                         │ • user_progress             │
+│ • milestones (182 mốc)           │                                 │ • user_srs_items (SM-2)     │
+│ • milestone_quests (330 bài)     │ 4. GIÁM SÁT AI & VẬN HÀNH       │ • leaderboard (Xếp hạng)    │
+│ • vocabulary_items               │ • ai_evaluation_audits          │                             │
+│ • kanji_dictionary               │ • ai_placement_logs             │                             │
+│ • grammar_items                  │ • system_config                 │                             │
+│ • jlpt_exam_catalog (Kho đề thi) │ • admin_activity_logs           │                             │
 └──────────────────────────────────┴─────────────────────────────────┴─────────────────────────────┘
 ```
 
@@ -228,43 +228,9 @@ erDiagram
 
 ## 🔒 5. QUY TẮC BẢO MẬT DỮ LIỆU (FIRESTORE SECURITY RULES)
 
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    
-    // Hàm trợ giúp kiểm tra xác thực
-    function isAuthenticated() {
-      return request.auth != null;
-    }
-    
-    // Hàm trợ giúp kiểm tra quyền Quản trị viên
-    function isAdmin() {
-      return isAuthenticated() && request.auth.token.role == 'ROLE_ADMIN';
-    }
-    
-    // 1. Phân vùng Giáo trình: Mọi người đọc được, chỉ Admin được ghi/xóa
-    match /stages/{stageId} { allow read: if true; allow write: if isAdmin(); }
-    match /milestones/{milestoneId} { allow read: if true; allow write: if isAdmin(); }
-    match /milestone_quests/{questId} { allow read: if true; allow write: if isAdmin(); }
-    match /vocabulary_items/{vocabId} { allow read: if true; allow write: if isAdmin(); }
-    match /kanji_dictionary/{kanjiId} { allow read: if true; allow write: if isAdmin(); }
-    match /grammar_items/{grammarId} { allow read: if true; allow write: if isAdmin(); }
-    
-    // 2. Phân vùng Tiến trình Học tập: Học viên chỉ đọc/ghi dữ liệu của chính mình
-    match /user_progress/{progressId} {
-      allow read, write: if isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
-    }
-    
-    match /user_srs_items/{srsId} {
-      allow read, write: if isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
-    }
-    
-    // 3. Bảng Xếp Hạng: Mọi người đọc, chỉ chính chủ cập nhật điểm của mình
-    match /leaderboard/{userId} {
-      allow read: if true;
-      allow write: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
-    }
-  }
-}
-```
+Quy tắc thực tế được quản lý tập trung trong tệp [`firestore.rules`](../firestore.rules) và chỉ mục trong [`firestore.indexes.json`](../firestore.indexes.json) (khai báo tại `firebase.json`), áp dụng nguyên tắc phân quyền theo `uid` và `ROLE_ADMIN`:
+- Nhóm giáo trình (`stages`, `milestones`, `milestone_quests`, `vocabulary_items`, `kanji_dictionary`, `grammar_items`, `jlpt_exam_catalog`): người dùng đã đăng nhập được đọc, chỉ `ROLE_ADMIN` được ghi.
+- `users`, `user_progress`, `user_srs_items`: chỉ chủ sở hữu (`request.auth.uid`) hoặc `ROLE_ADMIN` mới được đọc/ghi; không cho phép người dùng tự nâng `role` lên `ROLE_ADMIN`.
+- `ai_evaluation_audits`: học viên chỉ tạo được bản ghi ở trạng thái `PENDING` cho chính mình; `ROLE_ADMIN` mới được duyệt/cập nhật.
+- `system_config`: cho phép đọc công khai (kiểm tra `maintenanceMode`), chỉ `ROLE_ADMIN` được ghi.
+- `admin_activity_logs`, `ai_placement_logs`: chỉ `ROLE_ADMIN` được phép đọc và ghi.

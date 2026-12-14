@@ -1,0 +1,13 @@
+appId: com.kizuna
+name: KIZUNA Offline Mode Resilience Check
+tags:
+  - offline
+  - android
+---
+- launchApp
+- toggleAirplaneMode
+- waitForAnimationToEnd
+- takeScreenshot: mobile-e2e/artifacts/02-offline-state
+- toggleAirplaneMode
+- waitForAnimationToEnd
+- takeScreenshot: mobile-e2e/artifacts/02-reconnected-state

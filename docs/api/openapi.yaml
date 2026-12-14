@@ -1,0 +1,442 @@
+openapi: 3.0.3
+info:
+  title: KIZUNA Backend REST API
+  version: 3.1.0
+  description: >
+    REST API for KIZUNA cross-platform Japanese learning ecosystem (Spring Boot 3.4.2, Java 21,
+    stateless JWT RBAC, Google Cloud Firestore, and Gemini AI placement/sensei endpoints).
+servers:
+  - url: http://localhost:3000
+    description: Local development backend
+  - url: https://kizuna-thanhphongit.duckdns.org
+    description: Production HTTPS reverse proxy
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ApiResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          nullable: true
+        timestamp:
+          type: string
+          format: date-time
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    PlacementAssessmentRequest:
+      type: object
+      required: [levels, candidates]
+      properties:
+        levels:
+          type: array
+          items:
+            type: object
+            required: [level, correct, total, skills]
+            properties:
+              level:
+                type: string
+                enum: [N5, N4, N3, N2, N1]
+              correct:
+                type: integer
+                minimum: 0
+                maximum: 4
+              total:
+                type: integer
+                minimum: 1
+                maximum: 4
+              skills:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    category:
+                      type: string
+                      enum: [alphabet, vocabulary, grammar, kanji, reading]
+                    correct:
+                      type: integer
+                    total:
+                      type: integer
+        candidates:
+          type: array
+          items:
+            type: object
+            required: [id, level, stageTitle, title, goal]
+            properties:
+              id:
+                type: string
+              level:
+                type: string
+              stageTitle:
+                type: string
+              title:
+                type: string
+              goal:
+                type: string
+    AiSenseiEvaluateRequest:
+      type: object
+      required: [studentInput]
+      properties:
+        milestoneId:
+          type: string
+        milestoneTitle:
+          type: string
+        partnerSpeechJp:
+          type: string
+        learnerPrompt:
+          type: string
+        studentInput:
+          type: string
+        requiredKeywords:
+          type: array
+          items:
+            type: string
+        whitelistVocabulary:
+          type: array
+          items:
+            type: string
+        whitelistGrammar:
+          type: array
+          items:
+            type: string
+
+paths:
+  /api/v1/health:
+    get:
+      tags: [System]
+      summary: Backend liveness probe
+      responses:
+        '200':
+          description: Service healthy
+  /api/v1/health/firestore:
+    get:
+      tags: [System]
+      summary: Firestore connectivity status
+      responses:
+        '200':
+          description: Firestore configuration status
+  /api/v1/system/status:
+    get:
+      tags: [System]
+      summary: Public maintenance mode and feature toggles
+      responses:
+        '200':
+          description: Current SystemSettings state
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate with username/email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: JWT token issued
+        '401':
+          description: Invalid credentials
+  /api/v1/auth/firebase-exchange:
+    post:
+      tags: [Auth]
+      summary: Exchange Firebase ID token for backend JWT
+      responses:
+        '200':
+          description: JWT token issued
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      security: [{ bearerAuth: [] }]
+      summary: Get current authenticated user profile
+      responses:
+        '200':
+          description: Current user info
+        '401':
+          description: Missing or invalid token
+  /api/v1/placement/assessment:
+    post:
+      tags: [AI]
+      summary: AI diagnostic placement recommendation via Gemini
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlacementAssessmentRequest'
+      responses:
+        '200':
+          description: Milestone recommendation with confidence and latency
+        '429':
+          description: Daily AI quota or concurrency limit exceeded
+        '503':
+          description: Gemini API key not configured
+  /api/v1/ai/sensei/evaluate:
+    post:
+      tags: [AI]
+      summary: Evaluate learner Japanese sentence against milestone whitelist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiSenseiEvaluateRequest'
+      responses:
+        '200':
+          description: Evaluation score, particle errors, and feedback
+  /api/v1/ai/appeals:
+    post:
+      tags: [AI]
+      summary: Submit learner appeal for human admin review
+      responses:
+        '201':
+          description: Appeal created with PENDING status
+  /api/v1/curriculum/stages:
+    get:
+      tags: [Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: List all curriculum stages
+      responses:
+        '200':
+          description: Stages returned
+  /api/v1/curriculum/milestones:
+    get:
+      tags: [Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: List all curriculum milestones
+      responses:
+        '200':
+          description: Milestones returned
+  /api/v1/leaderboard:
+    get:
+      tags: [Leaderboard]
+      security: [{ bearerAuth: [] }]
+      summary: Top learners ordered by active points
+      responses:
+        '200':
+          description: Leaderboard response
+  /api/v1/user/journey/map:
+    get:
+      tags: [User Journey]
+      security: [{ bearerAuth: [] }]
+      summary: Get learner roadmap stages and milestone lock states (ROLE_USER)
+      responses:
+        '200':
+          description: Journey map returned
+  /api/v1/user/milestones/{id}/quests:
+    get:
+      tags: [User Journey]
+      security: [{ bearerAuth: [] }]
+      summary: Get quests for an unlocked milestone (ROLE_USER)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Milestone quests returned
+        '400':
+          description: Milestone is locked
+  /api/v1/user/milestones/{milestoneId}/quests/{questIndex}/submit:
+    post:
+      tags: [User Journey]
+      security: [{ bearerAuth: [] }]
+      summary: Submit quest completion and unlock next milestone on quest 4 (ROLE_USER)
+      parameters:
+        - name: milestoneId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: questIndex
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 4 }
+      responses:
+        '200':
+          description: Quest result and updated XP/AP
+  /api/v1/user/profile:
+    get:
+      tags: [User Journey]
+      security: [{ bearerAuth: [] }]
+      summary: Get learner progress profile (ROLE_USER)
+      responses:
+        '200':
+          description: Learner profile
+  /api/v1/user/srs/today:
+    get:
+      tags: [User SRS]
+      security: [{ bearerAuth: [] }]
+      summary: Get due SM-2 spaced repetition items
+      responses:
+        '200':
+          description: Due SRS items
+  /api/v1/user/srs/{itemId}/review:
+    post:
+      tags: [User SRS]
+      security: [{ bearerAuth: [] }]
+      summary: Submit SM-2 recall quality rating (0-5)
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Updated SM-2 schedule
+  /api/v1/admin/stages:
+    get:
+      tags: [Admin Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: List all stages (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Admin Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: Create stage (ROLE_ADMIN)
+      responses:
+        '201': { description: Created }
+  /api/v1/admin/milestones/{id}/status:
+    patch:
+      tags: [Admin Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: Toggle milestone active visibility (ROLE_ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Updated }
+  /api/v1/admin/milestones/{id}/gameplay-config:
+    put:
+      tags: [Admin Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: Update milestone XP/AP rewards and prerequisite (ROLE_ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Updated }
+  /api/v1/admin/curriculum/backup:
+    get:
+      tags: [Admin Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: Export curriculum snapshot JSON (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+  /api/v1/admin/curriculum/restore-seed:
+    post:
+      tags: [Admin Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: Reload seed curriculum from JSON (ROLE_ADMIN)
+      responses:
+        '200': { description: Restored }
+  /api/v1/admin/users:
+    get:
+      tags: [Admin Users]
+      security: [{ bearerAuth: [] }]
+      summary: List users (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Admin Users]
+      security: [{ bearerAuth: [] }]
+      summary: Create user (ROLE_ADMIN)
+      responses:
+        '201': { description: Created }
+  /api/v1/admin/users/{id}/learning-dossier:
+    get:
+      tags: [Admin Users]
+      security: [{ bearerAuth: [] }]
+      summary: Inspect learner completed milestones, SRS queue, and errors (ROLE_ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: OK }
+  /api/v1/admin/ai/placement-monitor:
+    get:
+      tags: [Admin AI]
+      security: [{ bearerAuth: [] }]
+      summary: View Gemini quota usage, latency, and confidence distribution (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+  /api/v1/admin/ai/config:
+    get:
+      tags: [Admin AI]
+      security: [{ bearerAuth: [] }]
+      summary: Read runtime Gemini configuration (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+    put:
+      tags: [Admin AI]
+      security: [{ bearerAuth: [] }]
+      summary: Update Gemini model, daily quota, timeout, and Sensei prompt (ROLE_ADMIN)
+      responses:
+        '200': { description: Updated }
+  /api/v1/admin/ai/audit-queue:
+    get:
+      tags: [Admin AI]
+      security: [{ bearerAuth: [] }]
+      summary: List learner AI grading appeals (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+  /api/v1/admin/ai/audit-queue/{id}/resolve:
+    post:
+      tags: [Admin AI]
+      security: [{ bearerAuth: [] }]
+      summary: Approve (with bonus AP) or reject an AI grading appeal (ROLE_ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Resolved }
+  /api/v1/admin/anti-cheat/anomalies:
+    get:
+      tags: [Admin Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Scan accounts for suspicious streak or Active Point velocity (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+  /api/v1/admin/activity-logs:
+    get:
+      tags: [Admin Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Fetch recent admin audit logs (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+  /api/v1/admin/settings:
+    get:
+      tags: [Admin Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Get system maintenance and feature settings (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+    put:
+      tags: [Admin Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Update system maintenance mode and toggles (ROLE_ADMIN)
+      responses:
+        '200': { description: Updated }

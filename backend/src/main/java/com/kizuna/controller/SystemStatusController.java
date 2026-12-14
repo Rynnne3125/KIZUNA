@@ -12,6 +12,9 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * Public read-only endpoint exposing runtime maintenance status and global feature toggles.
+ */
 @RestController
 @RequestMapping("/api/v1/system")
 public class SystemStatusController {
@@ -22,6 +25,9 @@ public class SystemStatusController {
         this.settingsRepository = settingsRepository;
     }
 
+    /**
+     * Fetch current maintenance mode state, notice message, and feature flags.
+     */
     @GetMapping("/status")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getPublicStatus() {
         SystemSettings s = settingsRepository.getSettings();

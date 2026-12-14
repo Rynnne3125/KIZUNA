@@ -13,6 +13,9 @@ export interface ProgressSummary {
   examsCompleted: number;
 }
 
+/**
+ * Compute derived learner progress metrics (XP completion, vocab/kanji/grammar estimates) from the user profile.
+ */
 export function useProgress(user: User | null): ProgressSummary {
   return useMemo(() => {
     const streak = user?.currentStreak || 0;

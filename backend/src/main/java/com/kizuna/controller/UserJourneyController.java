@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/**
+ * Learner journey endpoints providing personalized roadmap map status, milestone quests, and quest submission.
+ */
 @RestController
 @RequestMapping("/api/v1/user")
 public class UserJourneyController {

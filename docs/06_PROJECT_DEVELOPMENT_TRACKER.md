@@ -1,8 +1,8 @@
 # 📋 KẾ HOẠCH PHÁT TRIỂN & THEO DÕI TIẾN ĐỘ DỰ ÁN (PROJECT DEVELOPMENT TRACKER)
 ## DỰ ÁN: KIZUNA (絆) - HỆ THỐNG HỌC TIẾNG NHẬT ĐA NỀN TẢNG HỖ TRỢ BỞI AI
 **Hệ thống:** KIZUNA Unified Task Tracker  
-**Phiên bản:** v3.0.0 (Bản Hợp Nhất & Chuẩn Hóa Toàn Diện)  
-**Ngày cập nhật:** 2026-11-23  
+**Phiên bản:** v3.1.0 (Cập nhật đối soát mã nguồn & hạ tầng Production)  
+**Ngày cập nhật:** 2026-12-14  
 
 ---
 
@@ -14,13 +14,14 @@
 
 | Giai Đoạn | Trọng Tâm Nghiệp Vụ | Trạng Thái | Minh Chứng & Kết Quả Đạt Được |
 | :---: | :--- | :---: | :--- |
-| **Giai đoạn 0** | Khung Dữ liệu & Số hóa Giáo trình NEJ | **100% Hoàn tất** | Số hóa 4 Chặng, 28 Mốc, 728 Từ vựng, 300 Kanji, 112 Quests $\rightarrow$ nạp 1,202 documents lên Firestore. |
-| **Giai đoạn 1** | Backend Core Service & Phân quyền RBAC | **100% Hoàn tất** | Spring Boot 3.4 + JJWT + RBAC; 23/23 Automated Integration Tests Pass 100%. |
-| **Giai đoạn 2** | Frontend Bản Đồ Hành Trình (Journey Map) | **100% Hoàn tất** | Bản đồ 4 Chặng uốn lượn, phân cấp trạng thái Locked/Unlocked/Completed, Player Status Bar. |
-| **Giai đoạn 3** | Phòng Luyện Tập 4 Bài Học (Quests Room) | **100% Hoàn tất** | Quest Runner: Flashcard SRS, Gatekeeper 100%, Ngữ pháp và Bài tập Về đích. |
-| **Giai đoạn 4** | Tích Hợp Live Gemini AI Xếp Lớp | **100% Hoàn tất** | Đấu nối trực tiếp Gemini API chẩn đoán năng lực, rate limit 100 calls/ngày, Semaphore = 2. |
-| **Giai đoạn 5** | Phân Hệ Admin Desktop Suite | **85% Hoàn tất** | Đã có CRUD Giáo trình, User Inspector Drawer, Anti-Cheat, Funnel Analytics; Đang hoàn thiện AI Placement Monitor. |
-| **Giai đoạn 6** | Đóng Gói Mobile Android APK & PWA | **100% Hoàn tất** | Tích hợp Capacitor Android, cấu hình Gradle, xuất bản file APK cài đặt và deploy Web Hosting. |
+| **Giai đoạn 0** | Khung Dữ liệu & Số hóa Giáo trình NEJ | **100% Hoàn tất** | Đã nạp `KIZUNA_NEJ_SEED_DATA.json` (34 chặng, 182 mốc, 330 quests, từ vựng, kanji, ngữ pháp). |
+| **Giai đoạn 1** | Backend Core Service & Phân quyền RBAC | **100% Hoàn tất** | Spring Boot 3.4 + JJWT + RBAC; 30/30 JUnit 5 Tests Pass. |
+| **Giai đoạn 2** | Frontend Bản Đồ Hành Trình (Journey Map) | **100% Hoàn tất** | Bản đồ lộ trình N5–N3, phân cấp trạng thái Locked/Unlocked/Completed, Player Status Bar. |
+| **Giai đoạn 3** | Phòng Luyện Tập 4 Bài Học (Quests Room) | **100% Hoàn tất** | Quest Runner: Flashcard SRS, Gatekeeper, Ngữ pháp và AI Sensei Quest 4 + Khiếu nại. |
+| **Giai đoạn 4** | Tích Hợp Live Gemini AI Xếp Lớp | **100% Hoàn tất** | Đấu nối Gemini API chẩn đoán năng lực, rate limit 100 calls/ngày, Semaphore = 2. |
+| **Giai đoạn 5** | Phân Hệ Admin Desktop Suite | **100% Hoàn tất** | Đủ CRUD Giáo trình, Bulk CSV, Backup/Restore, User Inspector, Anti-Cheat, AI Placement Monitor & Audit Queue. |
+| **Giai đoạn 6** | Đóng Gói Mobile Android APK & PWA | **100% Hoàn tất** | Tích hợp Capacitor Android, cấu hình Gradle, xuất bản file APK và deploy Web Hosting. |
+| **Giai đoạn 7** | Bảo mật Production, Agentic Repo & E2E | **Đang hoàn thiện** | Gỡ key `.pem`, `firestore.rules`, `AGENTS.md`, Skills, CI, OpenAPI, Playwright & Maestro E2E. |
 
 ---
 
@@ -30,12 +31,12 @@
 * [x] **Task ADM-01: Quản trị Danh mục Chặng & Mốc Học:** CRUD 4 chặng và 28 mốc; nút Bật/Tắt hiển thị (`isActive`) để bảo trì mốc chưa công bố.
 * [x] **Task ADM-02: Cân bằng Gameplay & Điều kiện Mở khóa:** Form chỉnh sửa `xpReward` (mặc định 50), `activePointsReward` (mặc định 70) và mốc tiên quyết (`prerequisiteMilestoneId`).
 * [x] **Task ADM-03: Quản trị Ranh giới Kiến thức (Knowledge Whitelist):** Trích xuất danh mục 26 từ vựng & mẫu câu của mốc, nút thêm nhanh từ vào Whitelist.
-* [ ] **Task ADM-04: Sao lưu & Đồng bộ Giáo trình Nhanh:** Nút Export Master JSON và nút Restore dữ liệu gốc từ `KIZUNA_NEJ_SEED_DATA.json`.
+* [x] **Task ADM-04: Sao lưu & Đồng bộ Giáo trình Nhanh:** Nút Export Master JSON (`/api/v1/admin/curriculum/backup`) và nút Restore dữ liệu gốc (`/api/v1/admin/curriculum/restore-seed`).
 
 ### Module ADM-2: Giám Sát AI & Phán Quyết Học Thuật (AI Governance)
 * [x] **Task ADM-05: Backend Đấu Nối Google Gemini Live API:** Tích hợp `PlacementAssessmentController` gọi live Gemini chẩn đoán mốc học, khống chế hạn mức 100 calls/ngày.
-* [ ] **Task ADM-06: Bảng Giám sát Hạn mức AI (AI Placement & Quota Monitor):** Dashboard hiển thị thanh tiến trình quota ngày (`callsToday/dailyLimit`), tỷ lệ tin cậy High/Mod/Low, và độ trễ Latency trung bình.
-* [ ] **Task ADM-07: Human-in-the-loop Audit Center:** Khi mở tính năng viết câu tự do bên User, gắn sự kiện duyệt/từ chối thật kèm tự động hoàn điểm cho học viên.
+* [x] **Task ADM-06: Bảng Giám sát Hạn mức AI (AI Placement & Quota Monitor):** Dashboard hiển thị thanh tiến trình quota ngày (`callsToday/dailyLimit`), tỷ lệ tin cậy High/Mod/Low, và độ trễ Latency trung bình.
+* [x] **Task ADM-07: Human-in-the-loop Audit Center:** Đã mở tính năng viết câu AI Sensei Quest 4 bên User (`/api/v1/ai/sensei/evaluate`), gửi khiếu nại thật (`/api/v1/ai/appeals`) và duyệt/hoàn điểm tại Admin (`/api/v1/admin/ai/audit-queue/{id}/resolve`).
 
 ### Module ADM-3: Vận Hành Học Viên & Chống Gian Lận (User Operations & Fair Play)
 * [x] **Task ADM-08: Quản trị Tài khoản & Phân quyền RBAC:** Bảng danh sách học viên, lọc theo quyền (`ROLE_ADMIN` / `ROLE_USER`), nút Ban tài khoản vi phạm.

@@ -15,6 +15,7 @@ import com.kizuna.service.UserService;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -47,6 +48,9 @@ public class UserServiceImpl implements UserService {
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider tokenProvider;
 
+    @Value("${kizuna.security.seed-demo-users:true}")
+    private boolean seedDemoUsers;
+
     public UserServiceImpl(UserRepository userRepository,
                            UserFirestoreRepository userFirestoreRepository,
                            PasswordEncoder passwordEncoder,
@@ -62,6 +66,10 @@ public class UserServiceImpl implements UserService {
     @PostConstruct
     @Override
     public void initDefaultUsers() {
+        if (!seedDemoUsers) {
+            logger.info("Demo user seeding is disabled (kizuna.security.seed-demo-users=false).");
+            return;
+        }
         if (!userRepository.existsByUsername("admin")) {
             User admin = new User(
                     "1",
@@ -96,19 +104,6 @@ public class UserServiceImpl implements UserService {
                     passwordEncoder.encode("admin123"),
                     "Trần Thanh Phong (Admin)",
                     "phongtt.23it@vku.udn.vn",
-                    "ROLE_ADMIN",
-                    true
-            );
-            userRepository.save(admin);
-        }
-
-        if (!userRepository.existsByUsername("banhbeothuy10")) {
-            User admin = new User(
-                    "usr_admin_banhbeothuy10",
-                    "banhbeothuy10",
-                    passwordEncoder.encode("admin123"),
-                    "Thúy Trần (Admin)",
-                    "banhbeothuy10@gmail.com",
                     "ROLE_ADMIN",
                     true
             );

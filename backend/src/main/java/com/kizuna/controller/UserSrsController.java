@@ -12,6 +12,9 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/**
+ * Learner SM-2 spaced-repetition endpoints for fetching due cards and recording recall reviews.
+ */
 @RestController
 @RequestMapping("/api/v1/user/srs")
 public class UserSrsController {

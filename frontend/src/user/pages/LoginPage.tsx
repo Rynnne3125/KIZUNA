@@ -94,8 +94,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [otpCode, setOtpCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  // Kiểm tra môi trường localhost để bật phím tắt bấm vào rái cá nhảy thẳng vào Admin
-  const isLocalhost = typeof window !== 'undefined' && (
+  // Chỉ cho phép quick-login Admin ở chế độ dev (import.meta.env.DEV), tuyệt đối tắt ở bản build production
+  const isLocalhost = Boolean(import.meta.env.DEV) && typeof window !== 'undefined' && (
     window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1' ||
     window.location.hostname === '::1'

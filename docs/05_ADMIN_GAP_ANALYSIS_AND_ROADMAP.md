@@ -115,24 +115,15 @@ timeline
     Giai đoạn 3 (Nâng cao) : Mở tính năng Viết câu AI Sensei : Kích hoạt vòng lặp Khiếu nại thật : Cấu hình Prompt & Model động
 ```
 
-### 🎯 Giai Đoạn 1: Đồng bộ hóa 100% với tính năng AI thực tế của User (Ưu tiên P0)
-* [ ] **Chuyển đổi Tab "Kiểm duyệt AI":** Ẩn hoặc chuyển tab `audits` hiện tại thành trang **"Giám sát AI Xếp Lớp" (AI Placement Monitor)**:
-  * Widget hạn mức ngày: Tiến trình `callsToday / dailyLimit` (ví dụ: 35/100 lượt hôm nay).
-  * Thống kê độ tin cậy: Tỷ lệ High / Moderate / Low confidence.
-  * Biểu đồ độ trễ trung bình của Gemini phản hồi cho học viên.
-  * Biểu đồ phân bổ: Tỷ lệ học viên được xếp vào N5, N4, N3 sau bài test.
-* [ ] **Bổ sung thẻ "Kết quả AI Placement" vào `UserInspectorDrawer`:**
-  * Giúp giáo viên/admin khi bấm vào học viên sẽ thấy ngay: *Học viên này đạt bao nhiêu điểm trắc nghiệm, điểm yếu ở kỹ năng nào (Kanji hay Ngữ pháp), và AI đề xuất học từ mốc nào*.
+### 🎯 Giai Đoạn 1: Đồng bộ hóa 100% với tính năng AI thực tế của User (Ưu tiên P0 — Đã hoàn thành)
+* [x] **Chuyển đổi Tab "Kiểm duyệt AI":** Đã triển khai `AiGovernancePanel.tsx` tích hợp AI Placement Monitor (`callsToday / dailyLimit`, phân bổ High/Moderate/Low confidence, latency trung bình, phân bổ cấp độ).
+* [x] **Bổ sung thẻ "Kết quả AI Placement" vào `UserInspectorDrawer`:** Đã tích hợp hiển thị kết quả đánh giá AI placement trong hồ sơ thanh tra học viên.
 
-### 🎯 Giai Đoạn 2: Chuẩn hóa Vận hành & Công cụ Giáo trình (Ưu tiên P1)
-* [ ] **Đấu nối Frontend Admin với Backend Spring Boot:** Chuyển các hàm CRUD trong `adminService.ts` sang gọi API `/api/v1/admin/**` có đính kèm Bearer Token JWT.
-* [ ] **Bộ quét tài khoản bất thường (Auto Anti-Cheat Scanner):** Thêm 1 thẻ cảnh báo trên Dashboard liệt kê các tài khoản có tốc độ cày Active Points hoặc Streak bất thường để Admin xử lý 1 chạm.
-* [ ] **Bulk Import Từ vựng / Kanji qua CSV:** Cho phép giáo viên tải file mẫu CSV, điền danh sách từ vựng và upload 1 lần.
+### 🎯 Giai Đoạn 2: Chuẩn hóa Vận hành & Công cụ Giáo trình (Ưu tiên P1 — Đã hoàn thành)
+* [x] **Đấu nối Frontend Admin với Backend Spring Boot:** Đã bổ sung `adminApiClient.ts` gửi Bearer Token JWT tới `/api/v1/admin/**` kèm cơ chế fallback sang Firestore khi backend offline.
+* [x] **Bộ quét tài khoản bất thường (Auto Anti-Cheat Scanner):** Đã triển khai `GET /api/v1/admin/anti-cheat/anomalies` và giao diện cảnh báo nhanh.
+* [x] **Bulk Import Từ vựng / Kanji qua CSV:** Đã triển khai `BulkCsvImportModal.tsx` và endpoint `/bulk` kèm backup/restore seed.
 
-### 🎯 Giai Đoạn 3: Nâng cấp AI Sensei có kiểm soát theo Whitelist (Ưu tiên P2)
-* [ ] **Mở tính năng "Thực hành Viết câu tại Mốc" bên User:**
-  * Tại Quest cuối cùng của mỗi mốc, cho phép học viên tự gõ 1 câu tiếng Nhật.
-  * Tận dụng hàm gọi Gemini sẵn có ở Backend, truyền Whitelist từ vựng của mốc vào Prompt để chấm điểm và phát hiện lỗi trợ từ.
-* [ ] **Kích hoạt chính thức tính năng Khiếu nại AI (Human-in-the-loop):**
-  * Khi User có bài viết AI chấm thật $\rightarrow$ User có thể bấm khiếu nại.
-  * Lúc này tab "Kiểm duyệt AI" của Admin sẽ nhận dữ liệu thực tế và thực hiện chức năng hoàn điểm thật.
+### 🎯 Giai Đoạn 3: Nâng cấp AI Sensei có kiểm soát theo Whitelist (Ưu tiên P2 — Đã hoàn thành)
+* [x] **Mở tính năng "Thực hành Viết câu tại Mốc" bên User:** Đã triển khai trong `RoadmapQuestRunner.tsx`, `aiSenseiService.ts` và `AiSenseiController.java` (`/api/v1/ai/sensei/evaluate`).
+* [x] **Kích hoạt chính thức tính năng Khiếu nại AI (Human-in-the-loop):** Học viên có thể gửi khiếu nại qua `/api/v1/ai/appeals`, đồng bộ Firestore và Admin duyệt hoàn điểm qua `/api/v1/admin/ai/audit-queue/{id}/resolve`.

@@ -154,6 +154,10 @@ function evaluateLocally(params: {
 }
 
 export const aiSenseiService = {
+  /**
+   * Evaluate a learner's free-written Japanese sentence via Spring Boot Gemini endpoint,
+   * falling back to the deterministic local whitelist/particle evaluator when offline.
+   */
   async evaluateSentence(params: {
     milestoneId: string;
     milestoneTitle: string;
@@ -203,6 +207,9 @@ export const aiSenseiService = {
     return evaluateLocally(params);
   },
 
+  /**
+   * Submit a learner grading appeal to both the Spring Boot audit queue and Firestore.
+   */
   async submitAppeal(payload: SubmitAiAppealPayload): Promise<{ ok: boolean; id: string }> {
     const currentUser = authService.getCurrentUser();
     const userId = currentUser?.id || 'anonymous';

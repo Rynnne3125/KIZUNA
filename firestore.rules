@@ -1,0 +1,93 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.role == 'ROLE_ADMIN' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ROLE_ADMIN')
+      );
+    }
+
+    // Master curriculum is read-only for learners and writable only by admins
+    match /stages/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /milestones/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /milestone_quests/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /vocabulary_items/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /kanji_dictionary/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /grammar_items/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /jlpt_exam_catalog/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // User profile & isolated progress
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && request.resource.data.role == 'ROLE_USER';
+      allow update: if isAdmin() || (isOwner(userId) && request.resource.data.role == resource.data.role);
+      allow delete: if isAdmin();
+    }
+
+    match /user_progress/{docId} {
+      allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if isSignedIn() && (request.resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /user_srs_items/{docId} {
+      allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if isSignedIn() && (request.resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /leaderboard/{userId} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId) || isAdmin();
+    }
+
+    // AI governance & operations
+    match /ai_evaluation_audits/{auditId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.status == 'PENDING';
+      allow update, delete: if isAdmin();
+    }
+
+    match /system_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /admin_activity_logs/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /ai_placement_logs/{docId} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

@@ -424,28 +424,6 @@ export const MilestoneDrawer: React.FC<MilestoneDrawerProps> = ({
             <ArrowRight size={16} />
           </button>
         </div>
-
-          <button
-            onClick={() => onStartQuest?.(milestone, 1)}
-            style={{
-              padding: '12px 24px',
-              borderRadius: 12,
-              border: 'none',
-              backgroundColor: '#16a34a',
-              color: '#ffffff',
-              fontSize: 14,
-              fontWeight: 800,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              boxShadow: '0 4px 14px rgba(22, 163, 74, 0.4)'
-            }}
-          >
-            <span>{isCompleted ? 'ÔN TẬP MỐC NÀY' : 'BẮT ĐẦU BÀI HỌC NGAY'}</span>
-            <ArrowRight size={16} />
-          </button>
-        </div>
       </div>
 
       <style>{`

@@ -12,6 +12,7 @@ import {
 import { User } from '../types/auth';
 import { Milestone, Stage } from '../types/kizuna';
 import { assessPlacement, type PlacementAiAssessment, type PlacementCandidate, type PlacementTierScore } from './placementAssessmentApi';
+import { comparePlacementVersions, placementStorage } from './placementStorage';
 import { STAGES_CATALOG, MILESTONES_CATALOG } from '../data/roadmapCatalog';
 import { shouldSkipFirestore, handleFirestoreError } from '../utils/firestoreGuard';
 

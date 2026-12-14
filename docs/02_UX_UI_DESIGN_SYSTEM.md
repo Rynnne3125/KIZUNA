@@ -1,8 +1,8 @@
 # 🎨 ĐẶC TẢ THIẾT KẾ UX/UI & HỆ THỐNG GIAO DIỆN (DESIGN SYSTEM)
 ## DỰ ÁN: KIZUNA (絆) - HÀNH TRÌNH HỌC TIẾNG NHẬT ĐA NỀN TẢNG HỖ TRỢ BỞI AI
 **Hệ thống:** KIZUNA Multi-Platform Client & Admin Desktop Portal  
-**Phiên bản:** v3.0.0 (Bản Chuẩn Hóa Toàn Diện)  
-**Ngày cập nhật:** 2026-11-23  
+**Phiên bản:** v3.1.0 (Đồng bộ mã nguồn & CSS Tokens)  
+**Ngày cập nhật:** 2026-12-14  
 
 ---
 
@@ -114,10 +114,12 @@ flowchart TD
 2. **Quản Trị Mốc Học & Whitelist (`MilestoneManagerDrawer`):**
    * Quản lý thông tin mốc, bật/tắt hiển thị (`isActive`), cân bằng điểm thưởng (`xpReward`, `activePointsReward`).
    * Xem và bổ sung nhanh từ vựng vào Whitelist tri thức của mốc.
-3. **Phân Tích Phễu Rơi Rụng (`LearningAnalyticsView`):**
-   * Biểu đồ phễu trực quan hóa tỷ lệ học viên rơi rụng từ Mốc 1 đến Mốc 28.
+3. **Phân Tích Phễu Rơi Rụng & Giám Sát AI (`AiGovernancePanel`, `OperationsSettingsPanel`):**
+   * Biểu đồ phễu trực quan hóa tỷ lệ hoàn thành theo các cột mốc (`ms_minna_b01`..`ms_n3_*`).
    * Đánh dấu mốc nghẽn (`isBottleneck`) khi tỷ lệ rơi rụng vượt quá $20\%$.
    * Bảng xếp hạng Top Từ vựng và Kanji "Tử thần" có số lần chọn sai cao nhất.
+   * Giám sát AI Placement (`callsToday / dailyLimit`, phân bổ độ tin cậy, latency), cấu hình model Gemini, và xử lý hàng đợi khiếu nại AI Sensei (`AiEvaluationAudit`).
+   * Trung tâm vận hành (`OperationsSettingsPanel`): Bật/tắt chế độ bảo trì, theo dõi nhật ký quản trị và cảnh báo gian lận tự động.
 
 ---
 

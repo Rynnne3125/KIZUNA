@@ -1,0 +1,184 @@
+{
+  "info": {
+    "name": "KIZUNA Backend API v3.1",
+    "_postman_id": "kizuna-api-v3-1",
+    "description": "Collection for testing KIZUNA Spring Boot REST API (Auth, Placement AI, AI Sensei, User Journey, SRS, Admin Governance).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "adminToken", "value": "" },
+    { "key": "userToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "System & Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/health" }
+        },
+        {
+          "name": "Firestore Health",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/health/firestore" }
+        },
+        {
+          "name": "Public System Status",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/system/status" }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Login Admin (save adminToken)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "if (j.data && j.data.token) pm.collectionVariables.set('adminToken', j.data.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"username\":\"admin\",\"password\":\"admin123\"}" },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "Login User (save userToken)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "if (j.data && j.data.token) pm.collectionVariables.set('userToken', j.data.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"username\":\"user\",\"password\":\"user123\"}" },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "Get Current User (/me)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+            "url": "{{baseUrl}}/api/v1/auth/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI Placement & Sensei",
+      "item": [
+        {
+          "name": "Placement Assessment",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"levels\":[{\"level\":\"N5\",\"correct\":4,\"total\":4,\"skills\":[{\"category\":\"grammar\",\"correct\":4,\"total\":4}]}],\"candidates\":[{\"id\":\"ms_minna_b01\",\"level\":\"N5\",\"stageTitle\":\"N5 Stage 1\",\"title\":\"Lesson 1\",\"goal\":\"Introduce yourself\"}]}"
+            },
+            "url": "{{baseUrl}}/api/v1/placement/assessment"
+          }
+        },
+        {
+          "name": "AI Sensei Evaluate Sentence",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"milestoneId\":\"ms_minna_b01\",\"milestoneTitle\":\"Bài 1\",\"studentInput\":\"私は学生です。\",\"requiredKeywords\":[\"です\"]}"
+            },
+            "url": "{{baseUrl}}/api/v1/ai/sensei/evaluate"
+          }
+        },
+        {
+          "name": "Submit AI Appeal",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"userId\":\"2\",\"username\":\"user\",\"milestoneId\":\"ms_minna_b01\",\"studentInput\":\"初めまして、アンです。\",\"aiFeedback\":\"Thiếu 私は\",\"aiScore\":6,\"studentReason\":\"Chủ ngữ lược bỏ tự nhiên trong hội thoại\"}"
+            },
+            "url": "{{baseUrl}}/api/v1/ai/appeals"
+          }
+        }
+      ]
+    },
+    {
+      "name": "User Journey & SRS",
+      "item": [
+        {
+          "name": "Get Journey Map",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+            "url": "{{baseUrl}}/api/v1/user/journey/map"
+          }
+        },
+        {
+          "name": "Get Today SRS Queue",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{userToken}}" }],
+            "url": "{{baseUrl}}/api/v1/user/srs/today"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin Governance",
+      "item": [
+        {
+          "name": "AI Placement Monitor",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/v1/admin/ai/placement-monitor"
+          }
+        },
+        {
+          "name": "AI Audit Queue",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/v1/admin/ai/audit-queue"
+          }
+        },
+        {
+          "name": "Anti-Cheat Anomalies",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/v1/admin/anti-cheat/anomalies"
+          }
+        },
+        {
+          "name": "Curriculum Backup JSON",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/v1/admin/curriculum/backup"
+          }
+        }
+      ]
+    }
+  ]
+}

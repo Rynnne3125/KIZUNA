@@ -27,7 +27,7 @@ The backend defaults to 100 provider requests per UTC day and two concurrent pro
 
 | Metric | Verification result |
 | --- | --- |
-| Live inference latency | Pending. The server returns `latencyMs` for successful calls. A live key and a benchmark run are required to report median and p95. |
+| Live inference latency | Measured on 2026-12-14 against production (`gemini-3.5-flash-lite`, 5 placement calls): `min = 641 ms`, `median = 804 ms`, `p95 = 1175 ms`, `max = 1175 ms`; 1 live AI Sensei evaluation (`source = GEMINI_LIVE`): `2845 ms`. Larger benchmark runs with an instructor-labeled dataset are still recommended. |
 | Recommendation accuracy | Pending. A labeled set of attempts and acceptable candidate lessons is required to assess model quality. |
 | Device RAM footprint | Pending. The model runs on the server. The Android app's memory still needs before-and-after profiling. |
 | Routing and tier constraints | Automated tests covered a middle-of-stage choice, a valid lower-tier recommendation, and rejection of a recommendation above the estimated tier. |

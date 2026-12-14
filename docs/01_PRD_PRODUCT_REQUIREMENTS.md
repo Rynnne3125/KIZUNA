@@ -1,8 +1,8 @@
 # 📜 TÀI LIỆU YÊU CẦU SẢN PHẨM TOÀN DIỆN (MASTER PRD)
 ## DỰ ÁN: KIZUNA (絆) - HÀNH TRÌNH HỌC TIẾNG NHẬT ĐA NỀN TẢNG HỖ TRỢ BỞI AI
 **Hệ thống:** KIZUNA E-Learning Ecosystem  
-**Phiên bản:** v3.0.0 (Bản Hợp Nhất & Chuẩn Hóa Toàn Diện)  
-**Ngày cập nhật:** 2026-11-23  
+**Phiên bản:** v3.1.0 (Đồng bộ thực tế mã nguồn)  
+**Ngày cập nhật:** 2026-12-14  
 **Trạng thái:** Authoritative Master Document  
 
 ---
@@ -67,9 +67,9 @@ graph TD
 ### 2.1. Cấu trúc Phân cấp 5 Tầng (5-Tier Architecture)
 ```
 Hành trình (Journey)
-   └── Chặng (Stage: 4 Chặng lớn)
-         └── Mốc (Milestone: 28 Mốc chuẩn hóa NEJ Vol 1 & 2)
-               └── Bài học bắt buộc (Milestone Quests: 4 Quests / Mốc = 112 Quests)
+   └── Chặng (Stage: lộ trình N5–N3; seed hiện tại gồm 34 chặng trong KIZUNA_NEJ_SEED_DATA.json)
+         └── Mốc (Milestone: 182 mốc chuẩn hóa từ ms_minna_b01 đến N3)
+               └── Bài học bắt buộc (Milestone Quests: 330 bài học cấu trúc trong seed + micro-loop 4 bước tại UI)
                      └── Nhiệm vụ Ôn tập Ngắt quãng (Spaced Re-engagement Quest SM-2)
 ```
 
@@ -231,4 +231,16 @@ graph LR
     Given Admin mở Drawer thanh tra của học viên vi phạm
     When Admin bấm nút "Reset Streak về 0" và nhập lý do
     Then Hệ thống cập nhật streak = 0 và đồng bộ tức thì lên Leaderboard
+  ```
+
+### US-06: Chấm Câu Tự Do AI Sensei & Khiếu Nại Phúc Khảo (Should-Have - 5 SP)
+* **Story:** Là một *học viên*, tôi muốn *viết câu tiếng Nhật tại Quest 4 để AI Sensei kiểm tra trợ từ và gợi ý cách diễn đạt tự nhiên, đồng thời có thể gửi khiếu nại nếu AI chấm sai*, để *luyện viết an toàn và được giảng viên bảo vệ điểm số*.
+* **Acceptance Criteria (Gherkin):**
+  ```gherkin
+  Scenario: Học viên gửi câu tiếng Nhật và khiếu nại kết quả AI Sensei
+    Given Học viên đang làm bài Quest 4 tại một cột mốc đã mở khóa
+    When Học viên nhập câu tiếng Nhật và gửi chấm điểm qua AI Sensei
+    Then Hệ thống trả về điểm, lỗi trợ từ (nếu có) và gợi ý câu tự nhiên theo Whitelist của mốc
+    When Học viên bấm "Gửi khiếu nại" kèm lý do
+    Then Hệ thống tạo bản ghi PENDING trong ai_evaluation_audits để Admin phúc khảo
   ```

@@ -72,8 +72,9 @@ public class BackendFullRbacAndProgressIntegrationTest {
                 .path("data").path("token").asText();
 
         // Đảm bảo dữ liệu tiến trình độc lập giữa các test
-        userProgressRepository.delete("2", "ms_s1_01_hiragana");
-        userProgressRepository.delete("2", "ms_s1_02_katakana_phonetics");
+        userProgressRepository.delete("2", "ms_minna_b01");
+        userProgressRepository.delete("2", "ms_minna_b02");
+        userProgressRepository.delete("2", "ms_minna_b03");
     }
 
     // =========================================================================
@@ -195,8 +196,8 @@ public class BackendFullRbacAndProgressIntegrationTest {
     @Test
     @DisplayName("User Journey: Cố truy cập Quest của mốc đang LOCKED -> Trả về 400 Bad Request")
     void accessLockedMilestoneQuestsShouldReturn400() throws Exception {
-        // Mốc 2 đang bị locked khi chưa xong mốc 1
-        mockMvc.perform(get("/api/v1/user/milestones/ms_s1_02_katakana_phonetics/quests")
+        // Mốc 3 luôn bị locked khi chưa xong mốc 1 & 2
+        mockMvc.perform(get("/api/v1/user/milestones/ms_minna_b03/quests")
                         .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success", is(false)))
@@ -206,7 +207,7 @@ public class BackendFullRbacAndProgressIntegrationTest {
     @Test
     @DisplayName("User Progression Flow: Nộp trọn vẹn 4 Quests -> Mốc 1 COMPLETED -> Tự động mở Mốc 2")
     void completeAllQuestsAndUnlockNextMilestone() throws Exception {
-        String milestone1Id = "ms_s1_01_hiragana";
+        String milestone1Id = "ms_minna_b01";
 
         // Khởi tạo map cho user
         mockMvc.perform(get("/api/v1/user/journey/map")
@@ -288,26 +289,41 @@ public class BackendFullRbacAndProgressIntegrationTest {
     @Test
     @DisplayName("Admin Governance: Điều chỉnh cân bằng gameplay cho Mốc học")
     void adminUpdateMilestoneGameplayConfig() throws Exception {
-        GameplayConfigRequest req = new GameplayConfigRequest(80, 100, "ms_s1_01_hiragana");
-        mockMvc.perform(put("/api/v1/admin/milestones/ms_s1_01_hiragana/gameplay-config")
+        GameplayConfigRequest req = new GameplayConfigRequest(80, 100, "ms_minna_b01");
+        mockMvc.perform(put("/api/v1/admin/milestones/ms_minna_b01/gameplay-config")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.xpReward", is(80)))
                 .andExpect(jsonPath("$.data.activePointsReward", is(100)));
+
+        // Restore defaults so seed state stays clean
+        GameplayConfigRequest restore = new GameplayConfigRequest(50, 70, null);
+        mockMvc.perform(put("/api/v1/admin/milestones/ms_minna_b01/gameplay-config")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(restore)))
+                .andExpect(status().isOk());
     }
 
     @Test
     @DisplayName("Admin Governance: Bật/Tắt hiển thị mốc (Active/Inactive Toggle)")
     void adminToggleMilestoneStatus() throws Exception {
         MilestoneStatusRequest req = new MilestoneStatusRequest(false);
-        mockMvc.perform(patch("/api/v1/admin/milestones/ms_s1_01_hiragana/status")
+        mockMvc.perform(patch("/api/v1/admin/milestones/ms_minna_b01/status")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.active", is(false)));
+
+        // Restore active state
+        mockMvc.perform(patch("/api/v1/admin/milestones/ms_minna_b01/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new MilestoneStatusRequest(true))))
+                .andExpect(status().isOk());
     }
 
     @Test

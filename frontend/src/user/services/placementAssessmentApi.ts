@@ -30,6 +30,10 @@ export const PLACEMENT_CONFIDENCE_LABELS = {
 
 const endpoint = import.meta.env.VITE_PLACEMENT_API_URL || '/api/v1/placement/assessment';
 
+/**
+ * Call the backend placement endpoint with anonymized tier/skill summaries and candidate lessons.
+ * Returns null cleanly when offline, unconfigured, or when the response fails whitelist checks.
+ */
 export async function assessPlacement(
   levels: PlacementTierScore[],
   candidates: PlacementCandidate[]

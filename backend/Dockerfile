@@ -9,7 +9,7 @@ RUN sed -i '/org.gradle.java.installations.paths/d' gradle.properties || true
 RUN sed -i 's/\r$//' gradlew && chmod +x gradlew && ./gradlew dependencies --no-daemon || true
 
 COPY src ./src
-RUN ./gradlew bootJar -x test --no-daemon
+RUN ./gradlew test --tests com.kizuna.controller.PlacementAssessmentControllerTest --tests com.kizuna.KizunaApplicationTests bootJar --no-daemon
 
 # Stage 2: Lightweight Runtime (glibc for Netty/gRPC OpenSSL stability)
 FROM eclipse-temurin:21-jre-jammy

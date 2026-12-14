@@ -1,13 +1,20 @@
 export interface Stage {
   id: string;
+  stage_id?: string;
   title: string;
   orderIndex: number;
+  order_index?: number;
   description: string;
   themeColor?: string;
   jlptLevel?: 'N5' | 'N4' | 'N3' | 'N2' | 'N1';
+  jlpt_level?: 'N5' | 'N4' | 'N3' | 'N2' | 'N1';
   range?: string;
   hanko?: string;
+  jpTitle?: string;
   colorGradient?: string[];
+  color_theme?: string;
+  icon_type?: string;
+  sourceUrl?: string;
   checkpoint?: {
     cpH?: string;
     cpTitle?: string;
@@ -16,22 +23,32 @@ export interface Stage {
   milestoneIds?: string[];
   total_milestones?: number;
   milestones?: Milestone[];
+  [key: string]: any;
 }
 
 export interface Milestone {
   id: string;
+  milestone_id?: string;
   stageId: string;
+  stage_id?: string;
   title: string;
+  subtitle?: string;
+  description?: string;
   nejUnit: string;
   orderIndex: number;
+  order_index?: number;
   communicationContext: string;
   xpReward: number;
+  xp_reward?: number;
   activePointsReward: number;
+  prerequisiteMilestoneId?: string | null;
+  isActive?: boolean;
   status?: 'COMPLETED' | 'UNLOCKED' | 'LOCKED' | 'IN_PROGRESS';
   vocabCount?: number;
   kanjiCount?: number;
   grammarCount?: number;
   jlptLevel?: string;
+  jlpt_level?: string;
   canDoGoal?: string;
   milestone_type?: 'LESSON' | 'CHECKPOINT' | 'BOSS_CHALLENGE';
   kanjiMark?: string;
@@ -42,6 +59,7 @@ export interface Milestone {
   roleplayDialogues?: any;
   readingPassage?: any;
   nikkiDiary?: any;
+  [key: string]: any;
 }
 
 export interface JapanRegion {

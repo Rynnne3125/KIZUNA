@@ -1,0 +1,6 @@
+# Production Spring profile: requires KIZUNA_JWT_SECRET and disables demo account seeding
+kizuna:
+  jwt:
+    secret: ${KIZUNA_JWT_SECRET}
+  security:
+    seed-demo-users: false

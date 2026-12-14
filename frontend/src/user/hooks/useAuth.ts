@@ -2,6 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { User, LoginCredentials, RegisterData } from '../types/auth';
 import { authService } from '../services/authService';
 
+/**
+ * React hook managing authenticated user session state, login, registration, and logout actions.
+ */
 export function useAuth() {
   const [user, setUser] = useState<User | null>(() => authService.getCurrentUser());
   const [loading, setLoading] = useState(false);
