@@ -45,7 +45,10 @@ const isFirebaseAuthReady = Boolean(
   firebaseConfig.apiKey !== 'your_firebase_api_key_here'
 );
 
-async function requestBackendJwtLogin(usernameOrEmail: string, password: string): Promise<{ token: string | null; firebaseCustomToken: string | null }> {
+async function requestBackendJwtLogin(
+  usernameOrEmail: string,
+  password: string
+): Promise<{ token: string | null; firebaseCustomToken: string | null; username?: string; role?: string }> {
   if (!usernameOrEmail || !password) return { token: null, firebaseCustomToken: null };
   try {
     const res = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
@@ -67,7 +70,12 @@ async function requestBackendJwtLogin(usernameOrEmail: string, password: string)
     }
     if (typeof jwt === 'string' && jwt.includes('.')) {
       localStorage.setItem(BACKEND_JWT_KEY, jwt);
-      return { token: jwt, firebaseCustomToken: customToken };
+      return {
+        token: jwt,
+        firebaseCustomToken: customToken,
+        username: payload?.data?.username,
+        role: payload?.data?.role
+      };
     }
   } catch {
     // Backend may be offline in static/offline environments; Firestore session still works.
@@ -774,6 +782,31 @@ export const authService = {
       const token = backendAuth.token || `token_admin_${Date.now()}`;
       this.setSession(token, adminUser);
       return { user: adminUser, token };
+    }
+
+    // 2b. Xác thực trực tiếp qua Spring Boot Backend (/api/v1/auth/login) khi online
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      const backendAuth = await requestBackendJwtLogin(emailInput, password);
+      if (backendAuth.token) {
+        const role: Role = normalizeRole(backendAuth.role);
+        const username = backendAuth.username || emailInput.split('@')[0];
+        const backendUser: User = {
+          id: `usr_${username}`,
+          username,
+          fullName: role === 'ROLE_ADMIN' ? `${username} (Admin)` : username,
+          email: emailInput.includes('@') ? emailInput : `${username}@kizuna.com`,
+          role,
+          activePoints: 0,
+          totalXp: 0,
+          currentStreak: 0,
+          level: role === 'ROLE_ADMIN' ? 'N1' : 'Tân binh',
+          avatarUrl: role === 'ROLE_ADMIN'
+            ? 'https://api.dicebear.com/7.x/bottts/svg?seed=admin'
+            : `https://api.dicebear.com/7.x/avataaars/svg?seed=${username}`
+        };
+        this.setSession(backendAuth.token, backendUser);
+        return { user: backendUser, token: backendAuth.token };
+      }
     }
 
     // 3. Fallback bộ nhớ ngoại tuyến (Local Storage) khi không kết nối được Firestore

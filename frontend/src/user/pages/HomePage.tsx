@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { User } from '../types/auth';
 import { UserNavTab } from '../components/UserNavbar';
 import { progressService, UserRoadmapProgress } from '../services/progressService';
@@ -115,12 +115,15 @@ export const HomePage: React.FC<HomePageProps> = ({ user, onNavigate, onOpenAuth
     loadProgress();
   }, [user?.id]);
 
+  const rankTiersRef = useRef(rankTiers);
+  rankTiersRef.current = rankTiers;
+
   // Tải bảng xếp hạng và mốc rank từ Firestore
-  const loadLeaderboardData = async (mode: LeaderboardMode = leaderboardMode) => {
+  const loadLeaderboardData = useCallback(async (mode: LeaderboardMode) => {
     setLoadingLeaderboard(true);
     try {
-      const tiers = rankTiers.length > 0 ? rankTiers : await rankingService.getRankTiers();
-      if (rankTiers.length === 0) setRankTiers(tiers);
+      const tiers = rankTiersRef.current.length > 0 ? rankTiersRef.current : await rankingService.getRankTiers();
+      if (rankTiersRef.current.length === 0) setRankTiers(tiers);
       const lb = await rankingService.getLearnerLeaderboard(tiers, mode);
       setLeaderboard(lb);
     } catch (e) {
@@ -128,11 +131,19 @@ export const HomePage: React.FC<HomePageProps> = ({ user, onNavigate, onOpenAuth
     } finally {
       setLoadingLeaderboard(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadLeaderboardData(leaderboardMode);
-  }, [leaderboardMode]);
+  }, [leaderboardMode, loadLeaderboardData]);
+
+  const dailyQuestContextRef = useRef<{
+    user: User | null;
+    userProgress: typeof userProgress;
+    stageTitleClean: string;
+    milestoneTitleClean: string;
+    completedCount: number;
+  } | null>(null);
 
   // Nạp hoặc sinh 3 Nhiệm Vụ Ngày (chỉ tạo tối đa 1 lần mỗi ngày; chỉ hiển thị khi đã sẵn sàng)
   useEffect(() => {
@@ -148,14 +159,16 @@ export const HomePage: React.FC<HomePageProps> = ({ user, onNavigate, onOpenAuth
     }
     if (loadingProgress) return;
 
+    const ctx = dailyQuestContextRef.current;
+    if (!ctx?.user) return;
     let cancelled = false;
     dailyQuestService
       .getOrGenerateDailyQuests(
-        user,
-        userProgress,
-        currentRoadmapTarget.stageTitleClean,
-        currentRoadmapTarget.milestoneTitleClean,
-        roadmapProgress?.completedMilestones?.length || 0
+        ctx.user,
+        ctx.userProgress,
+        ctx.stageTitleClean,
+        ctx.milestoneTitleClean,
+        ctx.completedCount
       )
       .then(bundle => {
         if (!cancelled) setDailyQuestBundle(bundle);
@@ -331,6 +344,14 @@ export const HomePage: React.FC<HomePageProps> = ({ user, onNavigate, onOpenAuth
       hasStarted: completed.length > 0
     };
   }, [roadmapProgress, user?.level]);
+
+  dailyQuestContextRef.current = {
+    user,
+    userProgress,
+    stageTitleClean: currentRoadmapTarget.stageTitleClean,
+    milestoneTitleClean: currentRoadmapTarget.milestoneTitleClean,
+    completedCount: roadmapProgress?.completedMilestones?.length || 0
+  };
 
   // Kiểm tra user đã thực sự có tiến trình học tập trên Firestore chưa
   const hasStarted = Boolean(

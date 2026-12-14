@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Milestone, Stage, MilestoneQuest, MilestoneWhitelistData,
   VocabularyItem, KanjiDictionary, GrammarItem
@@ -76,15 +76,37 @@ export const MilestoneManagerDrawer: React.FC<MilestoneManagerDrawerProps> = ({
   const [loadingQuests, setLoadingQuests] = useState(false);
   const [editingQuestId, setEditingQuestId] = useState<string | null>(null);
 
+  const drawerDataRef = useRef({
+    stages,
+    allMilestonesLength: allMilestones.length,
+    cachedVocab,
+    cachedKanji,
+    cachedGrammar
+  });
+  drawerDataRef.current = {
+    stages,
+    allMilestonesLength: allMilestones.length,
+    cachedVocab,
+    cachedKanji,
+    cachedGrammar
+  };
+
   useEffect(() => {
     if (!isOpen) return;
     setFeedback(null);
     setConfirmDelete(false);
+    const {
+      stages: currentStages,
+      allMilestonesLength,
+      cachedVocab: vocabItems,
+      cachedKanji: kanjiItems,
+      cachedGrammar: grammarItems
+    } = drawerDataRef.current;
 
     if (milestone) {
       const currentOrder = Number(milestone.orderIndex ?? milestone.order_index ?? 1);
       setMsId(milestone.id);
-      setStageId(milestone.stageId || milestone.stage_id || stages[0]?.id || 'stage_01');
+      setStageId(milestone.stageId || milestone.stage_id || currentStages[0]?.id || 'stage_01');
       setTitle(milestone.title || '');
       setNejUnit(milestone.nejUnit || `Bài ${currentOrder}`);
       setOrderIndex(currentOrder);
@@ -98,7 +120,7 @@ export const MilestoneManagerDrawer: React.FC<MilestoneManagerDrawerProps> = ({
       // Load Whitelist & Quests
       setLoadingWhitelist(true);
       adminService
-        .getMilestoneWhitelist(milestone.id, cachedVocab, cachedKanji, cachedGrammar)
+        .getMilestoneWhitelist(milestone.id, vocabItems, kanjiItems, grammarItems)
         .then(res => {
           setWhitelist(res);
           setLoadingWhitelist(false);
@@ -110,10 +132,10 @@ export const MilestoneManagerDrawer: React.FC<MilestoneManagerDrawerProps> = ({
         setLoadingQuests(false);
       });
     } else {
-      const nextOrder = allMilestones.length + 1;
+      const nextOrder = allMilestonesLength + 1;
       setActiveTab('info');
       setMsId(`ms_${String(nextOrder).padStart(2, '0')}`);
-      setStageId(stages[0]?.id || 'stage_01');
+      setStageId(currentStages[0]?.id || 'stage_01');
       setTitle('');
       setNejUnit(`Bài ${nextOrder}`);
       setOrderIndex(nextOrder);

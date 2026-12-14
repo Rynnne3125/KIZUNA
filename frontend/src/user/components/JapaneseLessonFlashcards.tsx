@@ -560,14 +560,14 @@ export const JapaneseLessonFlashcards: React.FC<JapaneseLessonFlashcardsProps> =
   }, []);
 
   // Xử lý chuyển loại bài tập (1, 2, 3)
-  const handleChangeExerciseType = (type: FlashcardExerciseType) => {
+  const handleChangeExerciseType = useCallback((type: FlashcardExerciseType) => {
     if (type === activeExerciseType) return;
     setActiveExerciseType(type);
     setCurrentIndex(0);
     setIsFlipped(false);
     setSelectedOptionId(null);
     setIsAnswerSubmitted(false);
-  };
+  }, [activeExerciseType]);
 
   // Đánh dấu đã thuộc / cần ôn
   const toggleMastered = (cardId: string) => {
@@ -666,7 +666,8 @@ export const JapaneseLessonFlashcards: React.FC<JapaneseLessonFlashcardsProps> =
     currentVocab, 
     currentCloze, 
     currentDialogue, 
-    speakJapanese
+    speakJapanese,
+    handleChangeExerciseType
   ]);
 
   // Kiểm tra bài tập 2: khi chọn phương án

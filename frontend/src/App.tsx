@@ -66,6 +66,8 @@ export default function App() {
 
   // Trạng thái kết nối mạng (Online / Weak / Offline) và hàng đợi đồng bộ Firestore
   const isOffline = network.status.isOffline;
+  const isOfflineRef = useRef<boolean>(isOffline);
+  isOfflineRef.current = isOffline;
   const isOnline = !isOffline;
   const prevOfflineRef = useRef<boolean>(isOffline);
   const [offlineBannerDismissed, setOfflineBannerDismissed] = useState(false);
@@ -91,7 +93,7 @@ export default function App() {
     return total;
   }, []);
 
-  const checkMaintenanceStatus = async () => {
+  const checkMaintenanceStatus = useCallback(async () => {
     if (isOffline) return;
     try {
       const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
@@ -100,10 +102,10 @@ export default function App() {
         const json = await res.json();
         const data = json?.data;
         if (data && typeof data.maintenanceMode === 'boolean') {
-          setMaintenanceState({
+          setMaintenanceState(prev => ({
             active: data.maintenanceMode,
-            message: data.maintenanceMessage || maintenanceState.message
-          });
+            message: data.maintenanceMessage || prev.message
+          }));
           return;
         }
       }
@@ -114,19 +116,19 @@ export default function App() {
         const snap = await getDoc(doc(db, 'system_config', 'settings'));
         if (snap.exists()) {
           const data = snap.data();
-          setMaintenanceState({
+          setMaintenanceState(prev => ({
             active: Boolean(data?.maintenanceMode),
-            message: data?.maintenanceMessage || maintenanceState.message
-          });
+            message: data?.maintenanceMessage || prev.message
+          }));
           return;
         }
       }
     } catch {}
-  };
+  }, [isOffline]);
 
   useEffect(() => {
     void checkMaintenanceStatus();
-  }, [user?.id, activeTab, isOffline]);
+  }, [user?.id, activeTab, checkMaintenanceStatus]);
 
   useEffect(() => {
     const wasOffline = prevOfflineRef.current;
@@ -174,7 +176,8 @@ export default function App() {
       const current = authService.getCurrentUser();
       if (!current?.id) return;
 
-      if (!isOffline) {
+      const offlineAtBoot = isOfflineRef.current;
+      if (!offlineAtBoot) {
         const syncedCount = await syncAllOfflineData(current.id);
         if (syncedCount > 0) {
           setSyncNotice(`Đã đồng bộ ${syncedCount} thay đổi ngoại tuyến thành công!`);
@@ -187,7 +190,7 @@ export default function App() {
         setUser({ ...expiryRes.user });
       }
 
-      if (current.email && !isOffline) {
+      if (current.email && !offlineAtBoot) {
         const synced = await authService.syncUserFromFirestore(current.email);
         if (synced) {
           setUser({ ...synced });
@@ -199,7 +202,7 @@ export default function App() {
     };
 
     void bootstrapSession();
-  }, []);
+  }, [syncAllOfflineData]);
 
   // Lắng nghe sự kiện kizuna_user_updated & kizuna_streak_increased để đồng bộ tức thời Navbar, Profile & Banner
   useEffect(() => {

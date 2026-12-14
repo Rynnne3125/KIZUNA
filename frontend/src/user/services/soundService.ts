@@ -22,7 +22,7 @@ import { isNativeApp } from '../utils/platform';
 export function normalizeJapaneseTextForSpeech(text: string): string {
   if (!text || typeof text !== 'string') return '';
 
-  let cleaned = text
+  const cleaned = text
     // 1. Loại bỏ các thẻ HTML / ruby nếu có
     .replace(/<rt>.*?<\/rt>/gi, '')
     .replace(/<[^>]+>/g, '')

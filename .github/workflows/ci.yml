@@ -40,6 +40,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -60,7 +64,21 @@ jobs:
       - name: Production Vite build
         working-directory: frontend
         run: npm run build
-      - name: Install Playwright Chromium & run E2E smoke tests
+      - name: Start Spring Boot backend for real-auth Playwright E2E
+        working-directory: backend
+        run: |
+          chmod +x gradlew
+          nohup ./gradlew bootRun --no-daemon > /tmp/kizuna-backend.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3000/api/v1/health >/dev/null; then
+              echo "Backend is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/kizuna-backend.log
+          exit 1
+      - name: Install Playwright Chromium & run E2E suite
         working-directory: frontend
         run: |
           npx playwright install --with-deps chromium

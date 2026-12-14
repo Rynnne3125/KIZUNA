@@ -49,18 +49,19 @@ export function useTheme() {
 
   // Khởi tạo theme khi mount và lắng nghe thay đổi từ các component khác
   useEffect(() => {
-    applyTheme(theme);
+    applyTheme(getInitialTheme());
 
     const handleThemeChange = (e: Event) => {
       const customEvent = e as CustomEvent<{ theme: ThemeMode }>;
-      if (customEvent.detail?.theme && customEvent.detail.theme !== theme) {
-        setThemeState(customEvent.detail.theme);
+      const next = customEvent.detail?.theme;
+      if (next) {
+        setThemeState(prev => (next !== prev ? next : prev));
       }
     };
 
     window.addEventListener('kizuna_theme_changed', handleThemeChange);
     return () => window.removeEventListener('kizuna_theme_changed', handleThemeChange);
-  }, []);
+  }, [applyTheme]);
 
   return {
     theme,

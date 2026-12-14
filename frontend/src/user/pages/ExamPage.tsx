@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   Target,
   Clock,
@@ -122,6 +122,8 @@ export const ExamPage: React.FC = () => {
     }
   }, [currentUser?.id]);
 
+  const autoSubmitRef = useRef<() => void>(() => {});
+
   // Bộ đếm ngược thời gian (chỉ chạy ở chế độ Thi thật)
   useEffect(() => {
     if (examMode === 'exam' && isTimerRunning && secondsRemaining > 0 && !isSubmitted) {
@@ -129,7 +131,7 @@ export const ExamPage: React.FC = () => {
         setSecondsRemaining(prev => {
           if (prev <= 1) {
             clearInterval(timer);
-            handleAutoSubmitOnTimeUp();
+            autoSubmitRef.current();
             return 0;
           }
           return prev - 1;
@@ -243,6 +245,7 @@ export const ExamPage: React.FC = () => {
   const handleAutoSubmitOnTimeUp = () => {
     executeSubmission(true);
   };
+  autoSubmitRef.current = handleAutoSubmitOnTimeUp;
 
   const handleSubmitExam = () => {
     if (!activeExam || !activeExam.questionSets) return;

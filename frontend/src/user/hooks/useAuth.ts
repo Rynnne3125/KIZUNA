@@ -11,9 +11,9 @@ export function useAuth() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!user) {
-      const current = authService.getCurrentUser();
-      if (current) setUser(current);
+    const current = authService.getCurrentUser();
+    if (current) {
+      setUser(prev => prev ?? current);
     }
   }, []);
 

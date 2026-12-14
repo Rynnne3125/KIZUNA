@@ -20,26 +20,27 @@ export const ApkDownloadModal: React.FC<ApkDownloadModalProps> = ({
   onClose,
   defaultTab
 }) => {
-  // Tự động nhận diện thiết bị đang truy cập
-  const detectPlatform = (): PlatformTab => {
-    if (defaultTab) return defaultTab;
-    if (typeof navigator === 'undefined') return 'android';
-    const ua = navigator.userAgent || '';
-    if (/iPad|iPhone|iPod/.test(ua)) return 'ios';
-    if (/Android/.test(ua)) return 'android';
-    return 'pc';
-  };
-
   const [activePlatform, setActivePlatform] = useState<PlatformTab>('android');
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isPwaInstalled, setIsPwaInstalled] = useState(false);
   const [installSuccess, setInstallSuccess] = useState(false);
 
+  // Tự động nhận diện thiết bị đang truy cập
   useEffect(() => {
-    if (isOpen) {
-      setActivePlatform(detectPlatform());
+    if (!isOpen) return;
+    if (defaultTab) {
+      setActivePlatform(defaultTab);
+      return;
     }
-  }, [isOpen]);
+    if (typeof navigator === 'undefined') {
+      setActivePlatform('android');
+      return;
+    }
+    const ua = navigator.userAgent || '';
+    if (/iPad|iPhone|iPod/.test(ua)) setActivePlatform('ios');
+    else if (/Android/.test(ua)) setActivePlatform('android');
+    else setActivePlatform('pc');
+  }, [isOpen, defaultTab]);
 
   useEffect(() => {
     const handleBeforeInstall = (e: Event) => {

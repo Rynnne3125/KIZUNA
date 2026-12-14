@@ -119,15 +119,19 @@ export const LibraryPage: React.FC = () => {
     initVideos();
   }, []);
 
+  const choukaiFetchedRef = useRef(false);
+
   // 2. Tải danh mục Choukai Corodomo khi vào tab Choukai
   useEffect(() => {
-    if (activeTab === 'choukai' && choukaiCatalog.length === 0) {
+    if (activeTab === 'choukai' && !choukaiFetchedRef.current) {
+      choukaiFetchedRef.current = true;
       setLoadingChoukai(true);
       kizunaService.getChoukaiAudioList('ALL').then(list => {
         setChoukaiCatalog(list);
         setLoadingChoukai(false);
       }).catch(err => {
         console.error('Lỗi nạp Choukai catalog:', err);
+        choukaiFetchedRef.current = false;
         setLoadingChoukai(false);
       });
     }

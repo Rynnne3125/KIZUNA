@@ -11,7 +11,7 @@ import { networkService } from './networkService';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
-let isKizunaFirestoreOffline =
+const isKizunaFirestoreOffline =
   !db ||
   !firebaseConfig.apiKey ||
   firebaseConfig.apiKey === 'dummy_api_key_for_ui_testing' ||
@@ -875,7 +875,7 @@ export const kizunaService = {
     const cached = getSessionCache<VideoLesson[]>(cacheKey);
     if (cached && cached.length > 0) return cached;
 
-    let allVideos: VideoLesson[] = [];
+    const allVideos: VideoLesson[] = [];
 
     // 1. Lấy từ Firestore collection 'video_lessons'
     try {

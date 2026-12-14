@@ -164,7 +164,7 @@ export const QuestExerciseEditor: React.FC<QuestExerciseEditorProps> = ({
   const [rSample, setRSample] = useState('');
   const [rKeywords, setRKeywords] = useState('です');
 
-  const srsCards: QuestSrsCard[] = quest.srsCards || [];
+  const srsCards: QuestSrsCard[] = useMemo(() => quest.srsCards || [], [quest.srsCards]);
   const attachedSourceIds = useMemo(
     () => new Set(srsCards.map(c => c.sourceItemId || c.id)),
     [srsCards]
