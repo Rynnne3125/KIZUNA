@@ -1,7 +1,18 @@
 import { User, Role, LoginCredentials, RegisterData } from '../types/auth';
-import { db, auth } from '../../config/firebase';
+import { db, auth, firebaseConfig } from '../../config/firebase';
 import { doc, setDoc, updateDoc, collection, getDocs, getDoc, query, where, limit } from 'firebase/firestore';
-import { GoogleAuthProvider, signInWithPopup, signInWithCredential, signInWithRedirect, getRedirectResult, signOut } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithCredential,
+  signInWithRedirect,
+  getRedirectResult,
+  signOut,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signInWithCustomToken,
+  updateProfile
+} from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
 import { emailService, OFFICIAL_SENDER_EMAIL } from './emailService';
@@ -27,8 +38,15 @@ const OTP_STORAGE_KEY = 'kizuna_pending_otp';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
-async function requestBackendJwtLogin(usernameOrEmail: string, password: string): Promise<string | null> {
-  if (!usernameOrEmail || !password) return null;
+const isFirebaseAuthReady = Boolean(
+  auth &&
+  firebaseConfig?.apiKey &&
+  firebaseConfig.apiKey !== 'dummy_api_key_for_ui_testing' &&
+  firebaseConfig.apiKey !== 'your_firebase_api_key_here'
+);
+
+async function requestBackendJwtLogin(usernameOrEmail: string, password: string): Promise<{ token: string | null; firebaseCustomToken: string | null }> {
+  if (!usernameOrEmail || !password) return { token: null, firebaseCustomToken: null };
   try {
     const res = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
       method: 'POST',
@@ -36,17 +54,25 @@ async function requestBackendJwtLogin(usernameOrEmail: string, password: string)
       body: JSON.stringify({ username: usernameOrEmail, password }),
       signal: AbortSignal.timeout(4000)
     });
-    if (!res.ok) return null;
+    if (!res.ok) return { token: null, firebaseCustomToken: null };
     const payload = await res.json();
     const jwt = payload?.data?.token;
+    const customToken = typeof payload?.data?.firebaseCustomToken === 'string' ? payload.data.firebaseCustomToken : null;
+    if (customToken && isFirebaseAuthReady && auth) {
+      try {
+        await signInWithCustomToken(auth, customToken);
+      } catch (e) {
+        console.warn('[Firebase Auth] Custom token sign-in skipped:', e);
+      }
+    }
     if (typeof jwt === 'string' && jwt.includes('.')) {
       localStorage.setItem(BACKEND_JWT_KEY, jwt);
-      return jwt;
+      return { token: jwt, firebaseCustomToken: customToken };
     }
   } catch {
     // Backend may be offline in static/offline environments; Firestore session still works.
   }
-  return null;
+  return { token: null, firebaseCustomToken: null };
 }
 
 async function requestBackendJwtFromFirebase(fbUser: any): Promise<string | null> {
@@ -510,7 +536,7 @@ export const authService = {
   },
 
   /**
-   * Đăng ký tài khoản và lưu trực tiếp vào Firestore collection 'users'
+   * Đăng ký tài khoản qua Firebase Authentication (Email/Password) và đồng bộ hồ sơ Firestore 'users/{uid}'
    */
   async register(data: RegisterData): Promise<{ user: User; token: string }> {
     const emailCheck = validateEmail(data.email);
@@ -524,8 +550,33 @@ export const authService = {
     const role: Role = data.role || 'ROLE_USER';
     const emailClean = data.email.trim().toLowerCase();
     const username = data.username?.trim() || emailClean.split('@')[0];
-    const userId = `usr_${Date.now().toString(36)}`;
-    
+    let userId = `usr_${Date.now().toString(36)}`;
+    let firebaseToken: string | null = null;
+
+    if (isFirebaseAuthReady && auth && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, emailClean, data.password || '');
+        userId = cred.user.uid;
+        await updateProfile(cred.user, { displayName: data.fullName.trim() }).catch(() => {});
+        firebaseToken = await requestBackendJwtFromFirebase(cred.user);
+      } catch (fbErr: any) {
+        const code = fbErr?.code || '';
+        if (code === 'auth/email-already-in-use') {
+          throw new Error('Địa chỉ email này đã được đăng ký. Vui lòng đăng nhập.');
+        }
+        if (code === 'auth/weak-password') {
+          throw new Error('Mật khẩu chưa đủ mạnh (tối thiểu 6 ký tự).');
+        }
+        if (code === 'auth/operation-not-allowed') {
+          throw new Error('Phương thức Email/Mật khẩu chưa được bật trong Firebase Console > Authentication.');
+        }
+        if (code === 'auth/invalid-email') {
+          throw new Error('Địa chỉ email không hợp lệ.');
+        }
+        throw new Error(fbErr?.message || 'Đăng ký Firebase Authentication thất bại.');
+      }
+    }
+
     const newUser: User = {
       id: userId,
       username,
@@ -539,10 +590,8 @@ export const authService = {
       avatarUrl: `https://api.dicebear.com/7.x/avataaars/svg?seed=${username}`
     };
 
-    // 1. Mã hóa mật khẩu bảo mật trước khi lưu
     const hashedPassword = await hashPassword(data.password || 'kizuna123');
 
-    // 2. Lưu tài khoản trực tiếp vào Firestore collection 'users'
     try {
       if (db) {
         await setDoc(doc(db, 'users', userId), {
@@ -550,7 +599,7 @@ export const authService = {
           username,
           fullName: data.fullName.trim(),
           email: emailClean,
-          password: hashedPassword, // ĐÃ ĐƯỢC MÃ HÓA BẢO MẬT
+          authProvider: firebaseToken ? 'firebase_email' : 'local',
           role,
           activePoints: 0,
           totalXp: 0,
@@ -561,18 +610,16 @@ export const authService = {
           avatarUrl: newUser.avatarUrl,
           createdAt: new Date().toISOString()
         });
-        console.log(`[Firestore] Đã lưu tài khoản ${emailClean} (mật khẩu đã mã hóa) vào collection 'users' thành công.`);
       }
     } catch (fsError) {
       console.warn('[Firestore] Không thể ghi vào Firestore, lưu trữ cục bộ:', fsError);
     }
 
-    // 3. Lưu vào local storage để hỗ trợ đăng nhập ngoại tuyến mượt mà
     const registered = safeJsonParse<any[]>(localStorage.getItem('kizuna_registered_users'), []);
     registered.push({ ...newUser, password: hashedPassword });
     localStorage.setItem('kizuna_registered_users', JSON.stringify(registered));
 
-    const token = `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${btoa(
+    const token = firebaseToken || `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${btoa(
       JSON.stringify({ sub: emailClean, role, exp: Date.now() + 86400000 })
     )}.mock_signature_${Date.now()}`;
 
@@ -581,7 +628,7 @@ export const authService = {
   },
 
   /**
-   * Đăng nhập chuẩn bằng EMAIL và MẬT KHẨU
+   * Đăng nhập qua Firebase Authentication (Email/Password) hoặc Backend Custom Token cho tài khoản legacy
    */
   async login(credentials: LoginCredentials): Promise<{ user: User; token: string }> {
     const emailInput = (credentials.email || credentials.username || '').trim().toLowerCase();
@@ -589,6 +636,26 @@ export const authService = {
 
     if (!emailInput) {
       throw new Error('Vui lòng nhập địa chỉ email.');
+    }
+
+    // 0. Ưu tiên Firebase Authentication Email/Password khi đang online
+    if (isFirebaseAuthReady && auth && emailInput.includes('@') && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      try {
+        const cred = await signInWithEmailAndPassword(auth, emailInput, password);
+        return await this.handleFirebaseUser(cred.user);
+      } catch (fbErr: any) {
+        const code = fbErr?.code || '';
+        if (code === 'auth/too-many-requests') {
+          throw new Error('Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau ít phút.');
+        }
+        // Với tài khoản legacy (chỉ có trên Firestore/Backend), thử đổi lấy Firebase Custom Token qua Backend
+        if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/operation-not-allowed') {
+          const backendAuth = await requestBackendJwtLogin(emailInput, password);
+          if (backendAuth.firebaseCustomToken && auth.currentUser) {
+            return await this.handleFirebaseUser(auth.currentUser);
+          }
+        }
+      }
     }
 
     // 1. ƯU TIÊN 1: Tra cứu và xác thực trực tiếp từ Firestore collection 'users' (Dữ liệu thực tế mới nhất)
@@ -675,8 +742,8 @@ export const authService = {
             // bỏ qua lỗi storage
           }
 
-          const backendJwt = await requestBackendJwtLogin(emailInput, password);
-          const token = backendJwt || `token_fs_${Date.now()}_${finalUser.id}`;
+          const backendAuth = await requestBackendJwtLogin(emailInput, password);
+          const token = backendAuth.token || `token_fs_${Date.now()}_${finalUser.id}`;
           this.setSession(token, finalUser);
           return { user: finalUser, token };
         }
@@ -703,8 +770,8 @@ export const authService = {
         level: 'N1',
         avatarUrl: 'https://api.dicebear.com/7.x/bottts/svg?seed=admin'
       };
-      const backendJwt = await requestBackendJwtLogin(emailInput, password);
-      const token = backendJwt || `token_admin_${Date.now()}`;
+      const backendAuth = await requestBackendJwtLogin(emailInput, password);
+      const token = backendAuth.token || `token_admin_${Date.now()}`;
       this.setSession(token, adminUser);
       return { user: adminUser, token };
     }

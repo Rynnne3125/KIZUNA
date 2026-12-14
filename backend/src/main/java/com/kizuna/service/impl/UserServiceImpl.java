@@ -136,12 +136,14 @@ public class UserServiceImpl implements UserService {
 
             UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
             String token = tokenProvider.generateToken(principal.getUsername(), principal.getRole());
+            String customToken = createFirebaseCustomTokenIfAvailable(principal.getId(), principal.getRole());
 
             return new LoginResponse(
                     token,
                     principal.getUsername(),
                     principal.getRole(),
-                    tokenProvider.getExpirationMs()
+                    tokenProvider.getExpirationMs(),
+                    customToken
             );
         } catch (BadCredentialsException | UsernameNotFoundException e) {
             // Fallback: verify against Firestore users collection (supports SHA-256 salted frontend passwords)
@@ -168,7 +170,8 @@ public class UserServiceImpl implements UserService {
                 );
                 userRepository.save(cached);
                 String token = tokenProvider.generateToken(cached.getUsername(), cached.getRole());
-                return new LoginResponse(token, cached.getUsername(), cached.getRole(), tokenProvider.getExpirationMs());
+                String customToken = createFirebaseCustomTokenIfAvailable(cached.getId(), cached.getRole());
+                return new LoginResponse(token, cached.getUsername(), cached.getRole(), tokenProvider.getExpirationMs(), customToken);
             }
             throw new BadCredentialsException("Invalid username or password");
         }
@@ -191,12 +194,10 @@ public class UserServiceImpl implements UserService {
                 uid = decoded.getUid();
                 fullName = decoded.getName();
             } catch (Exception e) {
-                logger.warn("Firebase Admin SDK verification failed, falling back to payload parsing: {}", e.getMessage());
+                throw new BadCredentialsException("Invalid Firebase ID token");
             }
-        }
-
-        // Fallback: decode JWT payload when Firebase Admin SDK is not initialized or fails
-        if (email == null) {
+        } else {
+            // Dev-only fallback when Firebase Admin SDK service account is not configured
             try {
                 String[] parts = idToken.trim().split("\\.");
                 if (parts.length >= 2) {
@@ -254,6 +255,18 @@ public class UserServiceImpl implements UserService {
 
         String token = tokenProvider.generateToken(cached.getUsername(), cached.getRole());
         return new LoginResponse(token, cached.getUsername(), cached.getRole(), tokenProvider.getExpirationMs());
+    }
+
+    private String createFirebaseCustomTokenIfAvailable(String uid, String role) {
+        if (uid == null || uid.isBlank() || FirebaseApp.getApps().isEmpty()) {
+            return null;
+        }
+        try {
+            return FirebaseAuth.getInstance().createCustomToken(uid, java.util.Map.of("role", role));
+        } catch (Exception e) {
+            logger.debug("Could not create Firebase custom token for uid {}: {}", uid, e.getMessage());
+            return null;
+        }
     }
 
     private boolean verifyFirestorePassword(String rawPassword, String storedPassword) {

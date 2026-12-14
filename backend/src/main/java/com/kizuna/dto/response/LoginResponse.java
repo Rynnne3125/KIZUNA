@@ -7,15 +7,21 @@ public class LoginResponse {
     private String username;
     private String role;
     private long expiresIn;
+    private String firebaseCustomToken;
 
     public LoginResponse() {
     }
 
     public LoginResponse(String token, String username, String role, long expiresIn) {
+        this(token, username, role, expiresIn, null);
+    }
+
+    public LoginResponse(String token, String username, String role, long expiresIn, String firebaseCustomToken) {
         this.token = token;
         this.username = username;
         this.role = role;
         this.expiresIn = expiresIn;
+        this.firebaseCustomToken = firebaseCustomToken;
     }
 
     public String getToken() {
@@ -56,5 +62,13 @@ public class LoginResponse {
 
     public void setExpiresIn(long expiresIn) {
         this.expiresIn = expiresIn;
+    }
+
+    public String getFirebaseCustomToken() {
+        return firebaseCustomToken;
+    }
+
+    public void setFirebaseCustomToken(String firebaseCustomToken) {
+        this.firebaseCustomToken = firebaseCustomToken;
     }
 }
