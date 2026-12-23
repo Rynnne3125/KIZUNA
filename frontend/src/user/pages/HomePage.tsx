@@ -5,6 +5,11 @@ import { progressService, UserRoadmapProgress } from '../services/progressServic
 import { rankingService } from '../services/rankingService';
 import { kizunaService } from '../services/kizunaService';
 import { getLocalDateString } from '../services/authService';
+import { useSrsRound } from '../services/srsRoundHistory';
+import type { SrsRoundSummary } from '../services/srsRoundHistory';
+import { OfflineReviewPanel } from '../components/roadmap/OfflineReviewPanel';
+import { getRoadmapAccess, placementService } from '../services/placementService';
+import type { Milestone, Stage } from '../types/kizuna';
 import {
   dailyQuestService,
   DailyQuestBundle,
@@ -27,6 +32,8 @@ import {
 
 interface HomePageProps {
   user: User | null;
+  isOffline?: boolean;
+  onOpenOfflineReview?: (milestone: Milestone, review?: SrsRoundSummary) => void;
   onNavigate: (tab: UserNavTab) => void;
   onOpenAuth?: () => void;
   onOpenPlacement?: () => void;
@@ -49,11 +56,31 @@ function getRankMeta(tierId?: string) {
   return { kanji: '初', titleJp: '入門・初心', accentColor: '#059669', bgTone: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
 }
 
-export const HomePage: React.FC<HomePageProps> = ({ user, onNavigate, onOpenAuth }) => {
+export const HomePage: React.FC<HomePageProps> = ({ user, isOffline = false, onOpenOfflineReview, onNavigate, onOpenAuth, onOpenPlacement }) => {
+  const lastSrsRound = useSrsRound(user?.id);
   // Tiến độ học tập thực tế từ Firestore
   const [userProgress, setUserProgress] = useState<UserProgressData | null>(null);
   const [roadmapProgress, setRoadmapProgress] = useState<UserRoadmapProgress | null>(null);
   const [loadingProgress, setLoadingProgress] = useState(true);
+  const [reviewCatalog, setReviewCatalog] = useState<{ userId: string; stages: Stage[]; milestones: Milestone[] }>();
+
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId || !onOpenOfflineReview) return;
+    let cancelled = false;
+    void Promise.all([
+      kizunaService.getStages(), kizunaService.getMilestones(), placementService.checkUserPlacementStatus(userId),
+      progressService.getUserRoadmapProgress(userId)
+    ]).then(([stages, milestones, placement, progress]) => {
+      if (cancelled) return;
+      const activeMilestones = milestones.filter(lesson => lesson.isActive !== false && lesson.active !== false);
+      const access = getRoadmapAccess(stages, activeMilestones, progress?.completedMilestones ?? [], placement);
+      setReviewCatalog({ userId, stages, milestones: activeMilestones.filter(lesson =>
+        access.unlockedMilestoneIds.has(lesson.id) && (!lesson.milestone_type || lesson.milestone_type === 'LESSON')
+      ) });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [user?.id, onOpenOfflineReview]);
 
   // Tải tiến độ lộ trình chi tiết
   useEffect(() => {
@@ -483,6 +510,24 @@ export const HomePage: React.FC<HomePageProps> = ({ user, onNavigate, onOpenAuth
         )}
       </div>
 
+      {user && onOpenOfflineReview && reviewCatalog?.userId === user.id && (
+        <OfflineReviewPanel key={user.id} userId={user.id} visible={isOffline}
+          lessons={reviewCatalog.milestones} stages={reviewCatalog.stages} onOpenLesson={onOpenOfflineReview} />
+      )}
+
+      {user && !user.placementVerified && onOpenPlacement && (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900 dark:bg-slate-900 sm:p-6">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Xếp lớp JLPT</p>
+            <h2 className="mt-1 text-lg font-extrabold text-slate-900 dark:text-white">Tìm điểm bắt đầu phù hợp</h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Làm bài trắc nghiệm thích ứng để mở khóa lộ trình theo kết quả.</p>
+          </div>
+          <button type="button" onClick={onOpenPlacement} className="flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white hover:bg-emerald-700">
+            <Sparkles size={16} /> Làm bài test xếp lớp
+          </button>
+        </section>
+      )}
+
       {/* =========================================================================
           1.5. NHIỆM VỤ NGÀY (Chỉ hiển thị khi đã tạo xong & còn thử thách chưa làm; xong cả 3 sẽ ẩn)
           ========================================================================= */}
@@ -645,7 +690,7 @@ export const HomePage: React.FC<HomePageProps> = ({ user, onNavigate, onOpenAuth
             onClick={() => onNavigate('roadmap')}
             className="w-full md:w-auto px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-700/20 transition-all cursor-pointer whitespace-nowrap self-start md:self-auto flex items-center justify-center gap-2 group"
           >
-            <span>{currentRoadmapTarget.hasStarted ? 'Tiếp tục học' : 'Bắt đầu học ngay'}</span>
+            <span>{currentRoadmapTarget.hasStarted || lastSrsRound ? 'Tiếp tục học' : 'Bắt đầu học ngay'}</span>
             <ArrowRight className="w-4 h-4 text-emerald-200 group-hover:translate-x-1 transition-transform" />
           </button>
         </div>
@@ -668,6 +713,17 @@ export const HomePage: React.FC<HomePageProps> = ({ user, onNavigate, onOpenAuth
             />
           </div>
         </div>
+
+        {lastSrsRound && (
+          <div className="relative z-10 mb-6 rounded-2xl border border-emerald-200 p-4 text-sm dark:border-emerald-900">
+            <p className="font-bold text-slate-900 dark:text-white">Lượt ôn thẻ gần nhất</p>
+            <p className="mt-1 text-slate-700 dark:text-slate-300">{lastSrsRound.lessonTitle}</p>
+            <p className="mt-1 flex flex-wrap gap-x-4 font-semibold">
+              <span className="text-emerald-700 dark:text-emerald-300">Đã thuộc {lastSrsRound.mastered}/{lastSrsRound.total} thẻ</span>
+              <span className="text-amber-700 dark:text-amber-300">Cần ôn {lastSrsRound.total - lastSrsRound.mastered} thẻ</span>
+            </p>
+          </div>
+        )}
 
         {/* 4 Thẻ thống kê tích lũy thực tế */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 relative z-10">

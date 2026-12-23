@@ -65,7 +65,10 @@ export const QuestRoleplaySenseiResult: React.FC<QuestRoleplaySenseiResultProps>
             fontWeight: 800
           }}
         >
-          {senseiResult.source === 'GEMINI_LIVE' ? 'Gemini Live API' : 'Kiểm tra Whitelist (Fallback)'}
+          {senseiResult.source === 'GEMINI_LIVE' ? 'Gemini Live API'
+            : senseiResult.source === 'OLLAMA_QWEN' ? 'Qwen · Ollama'
+              : senseiResult.source === 'LOCAL_CLIENT' ? 'Chấm dự phòng trên trình duyệt'
+                : 'Kiểm tra Whitelist (Fallback)'}
         </span>
       </div>
       <span style={{ fontSize: 11, opacity: 0.75, fontFamily: 'monospace' }}>

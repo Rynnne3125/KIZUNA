@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { saveReviewMistakes } from '../../services/offlineReviewHistory';
 import { 
   Sparkles, 
   CheckCircle2, 
@@ -33,9 +34,11 @@ import {
 } from '../../services/placementService';
 import { User } from '../../types/auth';
 import { PLACEMENT_CONFIDENCE_LABELS } from '../../services/placementAssessmentApi';
+import { PlacementStudySurvey } from './PlacementStudySurvey';
 
 interface AiPlacementModalProps {
   isOpen: boolean;
+  fullscreen?: boolean;
   onClose: () => void;
   user: User | null;
   onAssessmentComplete: (result: PlacementAssessmentResult) => void;
@@ -46,6 +49,7 @@ type ModalStep = 'SCREENING' | 'QUIZ' | 'EVALUATING' | 'RESULT';
 
 export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
   isOpen,
+  fullscreen = false,
   onClose,
   user,
   onAssessmentComplete,
@@ -55,11 +59,11 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
   const [screeningSubStep, setScreeningSubStep] = useState<number>(1);
 
   const [skipQuiz, setSkipQuiz] = useState(false);
-  const [screening, setScreening] = useState<Omit<ScreeningAnswer, 'goal'> & { goal: ScreeningAnswer['goal'] | null }>({
+  const [screening, setScreening] = useState<Omit<ScreeningAnswer, 'goal' | 'weeklyHours'> & { goal: ScreeningAnswer['goal'] | null; weeklyHours: ScreeningAnswer['weeklyHours'] | '' }>({
     studyBackground: 'never',
     certificate: 'none',
     goal: null,
-    weeklyHours: '3_to_7h'
+    weeklyHours: ''
   });
 
   // Bộ đề theo cấp JLPT
@@ -157,15 +161,16 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
     answers = userAnswers,
     setId = activeSetId
   ) => {
-    const { goal } = screening;
-    if (!user || !goal) return;
+    const { goal, weeklyHours } = screening;
+    if (!user || !goal || !weeklyHours) return;
     setCurrentStep('EVALUATING');
     setIsSaving(true);
     setRoadmapError(null);
 
     try {
-      const result = await placementService.evaluatePlacement(user.id, { ...screening, goal }, answers, questions, setId);
+      const result = await placementService.evaluatePlacement(user.id, { ...screening, goal, weeklyHours }, answers, questions, setId);
       const saved = await placementService.savePlacementResult(result);
+      saveReviewMistakes(user.id, questions, answers);
       setAssessmentResult(saved.result);
       setSyncPending(saved.status === 'pending');
       setCurrentStep('RESULT');
@@ -196,14 +201,20 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
   if (!isOpen) return null;
 
   const passedLevels = assessmentResult ? getPassedPlacementLevels(assessmentResult) : [];
+  const surveySteps = skipQuiz ? 3 : 4;
+  const displayedSurveyStep = skipQuiz && screeningSubStep > 2 ? screeningSubStep - 1 : screeningSubStep;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/70 backdrop-blur-sm overflow-y-auto animate-fadeIn">
-      <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-emerald-100 overflow-hidden my-auto">
+    <div role="dialog" aria-modal="true" aria-label="Bài trắc nghiệm trình độ"
+      className={`fixed inset-0 z-50 overflow-y-auto ${fullscreen ? 'bg-white' : 'flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm sm:p-6'}`}>
+      <div className={`relative mx-auto w-full bg-white ${fullscreen ? 'min-h-full max-w-3xl py-4' : 'my-auto max-w-2xl overflow-hidden rounded-3xl border border-emerald-100 shadow-2xl'}`}>
+        <header className="border-b border-emerald-100 px-6 py-4 pr-16 text-xl font-extrabold text-slate-900 sm:px-8 sm:pr-16">
+          Bài trắc nghiệm trình độ
+        </header>
         
         {/* Nút đóng */}
         <button 
-          onClick={onClose}
+          onClick={onClose} aria-label="Đóng bài trắc nghiệm"
           className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-all cursor-pointer"
         >
           <X className="w-5 h-5" />
@@ -216,13 +227,13 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
           <div className="p-6 sm:p-8">
             <div className="flex items-center gap-2 text-emerald-600 font-bold text-xs uppercase tracking-wider mb-2">
               <Compass className="w-4 h-4" />
-              <span>Khảo Sát Định Hướng Học Viên • Bước {screeningSubStep}/3</span>
+              <span>Khảo Sát Định Hướng Học Viên • Bước {displayedSurveyStep}/{surveySteps}</span>
             </div>
             
             <div className="w-full h-1.5 bg-slate-100 rounded-full mb-6 overflow-hidden">
               <div 
                 className="h-full bg-emerald-500 rounded-full transition-all duration-300"
-                style={{ width: `${(screeningSubStep / 3) * 100}%` }}
+                style={{ width: `${(displayedSurveyStep / surveySteps) * 100}%` }}
               />
             </div>
 
@@ -360,6 +371,14 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
             )}
 
             {screeningSubStep === 3 && (
+              <PlacementStudySurvey weeklyHours={screening.weeklyHours} studyRecency={screening.studyRecency}
+                onHoursChange={weeklyHours => setScreening(prev => ({ ...prev, weeklyHours }))}
+                onRecencyChange={studyRecency => setScreening(prev => ({ ...prev, studyRecency }))}
+                beginner={skipQuiz} onBack={() => setScreeningSubStep(skipQuiz ? 1 : 2)}
+                onNext={() => setScreeningSubStep(4)} />
+            )}
+
+            {screeningSubStep === 4 && (
               <div className="space-y-4">
                 <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
                   {SCREENING_QUESTIONS.goal.title}
@@ -401,7 +420,7 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
 
                 <div className="flex items-center justify-between pt-4">
                   <button
-                    onClick={() => setScreeningSubStep(skipQuiz ? 1 : 2)}
+                    onClick={() => setScreeningSubStep(3)}
                     className="flex items-center gap-1.5 px-4 py-2.5 text-slate-600 hover:text-slate-900 font-bold text-sm cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
@@ -606,7 +625,9 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                 </div>
                 <div>
                   <div className="text-xs text-indigo-700 font-bold uppercase">
-                    {assessmentResult.aiAssessment ? 'Gợi ý từ Gemini' : 'Điểm bắt đầu theo bài test'}
+                    {assessmentResult.aiAssessment?.grades ? 'Gemini đã chấm bài · Bài học đề xuất'
+                      : assessmentResult.aiAssessment ? 'Gợi ý từ Gemini'
+                      : assessmentResult.answeredCount ? 'Chấm theo đáp án trên máy · Gemini chưa phản hồi hợp lệ' : 'Điểm bắt đầu'}
                   </div>
                   <div className="text-sm font-extrabold text-indigo-950">
                     {formatPlacementStageTitle(getPlacementLearningLevel(assessmentResult), assessmentResult.recommendedStageTitle)}

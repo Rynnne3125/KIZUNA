@@ -9,6 +9,8 @@ interface QuestSrsModeProps {
   displayVocabList: SrsCardItem[];
   questSaved: boolean;
   onAutoSaveQuest: () => Promise<void>;
+  onRoundFinished: (masteredIds: ReadonlySet<string>) => void;
+  reviewOnly?: boolean;
   onToggleFullscreen: () => void;
   onSpeakJapanese: (text: string) => void;
   onBack: () => void;
@@ -18,6 +20,8 @@ export const QuestSrsMode: React.FC<QuestSrsModeProps> = ({
   displayVocabList,
   questSaved,
   onAutoSaveQuest,
+  onRoundFinished,
+  reviewOnly,
   onToggleFullscreen,
   onSpeakJapanese,
   onBack
@@ -41,11 +45,19 @@ export const QuestSrsMode: React.FC<QuestSrsModeProps> = ({
     handlePointerMove,
     handlePointerUp,
     handlePointerCancel
-  } = useQuestSrs({ displayVocabList, onAutoSaveQuest, onToggleFullscreen });
+  } = useQuestSrs({ displayVocabList, onAutoSaveQuest, onRoundFinished, onToggleFullscreen });
 
   const srsTotal = displayVocabList.length;
   const srsRemaining = Math.max(0, srsTotal - masteredIds.size);
   const srsFullPass = srsTotal > 0 && masteredIds.size >= srsTotal;
+
+  if (!srsTotal) {
+    return (
+      <p className="roadmap-runner-card roadmap-runner-muted p-8 text-center" role="status">
+        Bài này hiện chưa có thẻ SRS khả dụng.
+      </p>
+    );
+  }
 
   return (
     <div
@@ -245,7 +257,7 @@ export const QuestSrsMode: React.FC<QuestSrsModeProps> = ({
             </div>
           ) : (
             <div className="roadmap-runner-muted" style={{ textAlign: 'center', padding: 32, color: '#64748b' }}>
-              Đang tải thẻ SRS...
+              Không còn thẻ trong lượt ôn này.
             </div>
           )}
         </>
@@ -253,10 +265,10 @@ export const QuestSrsMode: React.FC<QuestSrsModeProps> = ({
         <QuestRoundSummary
           fullPass={srsFullPass}
           questSaved={questSaved}
-          passTitle="Đạt 100% Quest 1!"
+          passTitle={reviewOnly ? 'Đã ôn hết thẻ cần ôn' : 'Đạt 100% Quest 1!'}
           reviewTitle="Tổng kết lượt học SRS"
-          passSubtitle="Đã tự động lưu và mở khóa Quest 2."
-          reviewSubtitle="Đạt 100% thẻ để mở khóa Quest 2."
+          passSubtitle={reviewOnly ? 'Đã cập nhật danh sách ôn tập trên thiết bị.' : 'Đã tự động lưu và mở khóa Quest 2.'}
+          reviewSubtitle={reviewOnly ? 'Bạn có thể ôn lại các thẻ chưa thuộc.' : 'Đạt 100% thẻ để mở khóa Quest 2.'}
           correctLabel="覚えた · ĐÃ THUỘC"
           correctCount={masteredIds.size}
           wrongLabel="まだ · CẦN ÔN"

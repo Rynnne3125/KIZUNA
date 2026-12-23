@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { Milestone } from '../../types/kizuna';
+import offlineSrsCards from '../../data/offlineSrsCards.json';
 import { kizunaService } from '../../services/kizunaService';
+import { networkService } from '../../services/networkService';
+import { saveSrsRound, type SrsRoundSummary } from '../../services/srsRoundHistory';
 import { soundService } from '../../services/soundService';
 import { QuestMode } from './quest/questTypes';
 import { buildDisplayVocabList } from './quest/questHelpers';
@@ -13,6 +16,8 @@ import { QuestScrambleMode } from './quest/QuestScrambleMode';
 import { QuestRoleplayMode } from './quest/QuestRoleplayMode';
 
 export interface RoadmapQuestRunnerProps {
+  offlineReview?: SrsRoundSummary;
+  userId?: string;
   milestone: Milestone;
   questIndex: number; // 1, 2, 3, or 4
   questData?: any;
@@ -21,6 +26,8 @@ export interface RoadmapQuestRunnerProps {
 }
 
 export const RoadmapQuestRunner: React.FC<RoadmapQuestRunnerProps> = ({
+  offlineReview,
+  userId,
   milestone,
   questIndex,
   questData,
@@ -35,6 +42,7 @@ export const RoadmapQuestRunner: React.FC<RoadmapQuestRunnerProps> = ({
   const autoCompletedRef = useRef(false);
 
   const questMode = useMemo<QuestMode>(() => {
+    if (offlineReview) return 'SRS';
     const t = String(questData?.questType || '').toUpperCase();
     if (t.includes('GATEKEEPER')) return 'GATEKEEPER';
     if (t.includes('SCRAMBLE') || t.includes('GRAMMAR')) return 'SCRAMBLE';
@@ -44,7 +52,7 @@ export const RoadmapQuestRunner: React.FC<RoadmapQuestRunnerProps> = ({
     if (questIndex === 3) return 'SCRAMBLE';
     if (questIndex === 4) return 'ROLEPLAY';
     return 'SRS';
-  }, [questData?.questType, questIndex]);
+  }, [questData?.questType, questIndex, offlineReview]);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const runnerContainerRef = useRef<HTMLDivElement>(null);
@@ -94,7 +102,15 @@ export const RoadmapQuestRunner: React.FC<RoadmapQuestRunnerProps> = ({
     let isMounted = true;
     async function loadData() {
       setLoading(true);
+      setVocabList([]);
+      setGrammarList([]);
       try {
+        if (questMode === 'SRS') {
+          if (offlineReview || questData?.srsCards?.length || networkService.isCurrentlyOffline()) return;
+          const vocabulary = await kizunaService.getVocabularyByMilestone(milestone.id);
+          if (isMounted) setVocabList(vocabulary);
+          return;
+        }
         const [v, g] = await Promise.all([
           kizunaService.getVocabularyByMilestone(milestone.id),
           kizunaService.getGrammarByMilestone(milestone.id)
@@ -113,14 +129,21 @@ export const RoadmapQuestRunner: React.FC<RoadmapQuestRunnerProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [milestone.id]);
+  }, [milestone.id, questMode, questData?.srsCards, offlineReview]);
 
-  const displayVocabList = useMemo(
-    () => buildDisplayVocabList(questData, vocabList),
-    [questData, vocabList]
-  );
+  const displayVocabList = useMemo(() => {
+    if (offlineReview?.cardsToReview) return offlineReview.cardsToReview;
+    const cards = buildDisplayVocabList(questData, vocabList);
+    if (cards.length || questMode !== 'SRS') return cards;
+    const bundledCards = offlineSrsCards[milestone.id as keyof typeof offlineSrsCards];
+    return buildDisplayVocabList({ srsCards: bundledCards }, []);
+  }, [questData, vocabList, milestone.id, questMode, offlineReview]);
 
   const triggerAutoSaveQuest = useCallback(async () => {
+    if (offlineReview) {
+      setQuestSaved(true);
+      return;
+    }
     if (autoCompletedRef.current) return;
     autoCompletedRef.current = true;
     const defaultXp =
@@ -135,7 +158,7 @@ export const RoadmapQuestRunner: React.FC<RoadmapQuestRunnerProps> = ({
     } catch {
       autoCompletedRef.current = false;
     }
-  }, [questMode, questData?.xpReward, questData?.activePointsReward, onCompleteQuest, questIndex]);
+  }, [questMode, questData?.xpReward, questData?.activePointsReward, onCompleteQuest, questIndex, offlineReview]);
 
   if (loading) {
     return (
@@ -177,7 +200,8 @@ export const RoadmapQuestRunner: React.FC<RoadmapQuestRunnerProps> = ({
       <QuestRunnerHeader
         questIndex={questIndex}
         questMode={questMode}
-        questTitle={questData?.title}
+        questTitle={offlineReview ? 'Ôn thẻ chưa thuộc' : questData?.title}
+        backLabel={offlineReview ? 'Quay lại danh sách Chặng' : undefined}
         isFullscreen={isFullscreen}
         onBack={handleBack}
         onToggleFullscreen={toggleFullscreen}
@@ -189,6 +213,14 @@ export const RoadmapQuestRunner: React.FC<RoadmapQuestRunnerProps> = ({
         <>
           {questMode === 'SRS' && (
             <QuestSrsMode
+              reviewOnly={Boolean(offlineReview)}
+              onRoundFinished={masteredIds => {
+                if (!userId || !displayVocabList.length) return;
+                const cardsToReview = displayVocabList.filter(card => !masteredIds.has(card.id));
+                const total = offlineReview?.total ?? displayVocabList.length;
+                saveSrsRound(userId, { lessonTitle: milestone.title, milestoneId: milestone.id,
+                  mastered: total - cardsToReview.length, total, cardsToReview });
+              }}
               displayVocabList={displayVocabList}
               questSaved={questSaved}
               onAutoSaveQuest={triggerAutoSaveQuest}

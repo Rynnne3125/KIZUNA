@@ -15,6 +15,7 @@ interface QuestRunnerHeaderProps {
   questIndex: number;
   questMode: QuestMode;
   questTitle?: string;
+  backLabel?: string;
   isFullscreen: boolean;
   onBack: () => void;
   onToggleFullscreen: () => void;
@@ -24,6 +25,7 @@ export const QuestRunnerHeader: React.FC<QuestRunnerHeaderProps> = ({
   questIndex,
   questMode,
   questTitle,
+  backLabel = 'Trở về chi tiết mốc',
   isFullscreen,
   onBack,
   onToggleFullscreen
@@ -58,7 +60,7 @@ export const QuestRunnerHeader: React.FC<QuestRunnerHeaderProps> = ({
       }}
     >
       <ArrowLeft size={16} />
-      <span>Trở về chi tiết mốc</span>
+      <span>{backLabel}</span>
     </button>
 
     <div className="roadmap-runner-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
