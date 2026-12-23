@@ -149,13 +149,27 @@ public class UserServiceImpl implements UserService {
             String token = tokenProvider.generateToken(principal.getUsername(), principal.getRole());
             String customToken = createFirebaseCustomTokenIfAvailable(principal.getId(), principal.getRole());
 
-            return new LoginResponse(
+            LoginResponse response = new LoginResponse(
                     token,
                     principal.getUsername(),
                     principal.getRole(),
                     tokenProvider.getExpirationMs(),
                     customToken
             );
+            response.setUserId(principal.getId());
+            User memUser = userRepository.findByUsernameOrEmail(principal.getUsername()).orElse(null);
+            String lookupEmail = memUser != null && memUser.getEmail() != null ? memUser.getEmail() : loginRequest.getUsername();
+            if (memUser != null && memUser.getFullName() != null) {
+                response.setFullName(memUser.getFullName());
+            }
+            if (memUser != null && memUser.getEmail() != null) {
+                response.setEmail(memUser.getEmail());
+            }
+            User fsCheck = resolveCanonicalUserByEmail(lookupEmail);
+            response.setPlacementCompleted(fsCheck != null
+                    ? isPlacementDoneAcrossEmail(lookupEmail, fsCheck)
+                    : (userFirestoreRepository != null && userFirestoreRepository.hasPlacementRecord(principal.getId())));
+            return response;
         } catch (BadCredentialsException | UsernameNotFoundException e) {
             // Fallback: verify against Firestore users collection (supports SHA-256 salted frontend passwords)
             User fsUser = userFirestoreRepository != null
@@ -185,7 +199,12 @@ public class UserServiceImpl implements UserService {
                     userRepository.save(cached);
                     String token = tokenProvider.generateToken(cached.getUsername(), cached.getRole());
                     String customToken = createFirebaseCustomTokenIfAvailable(cached.getId(), cached.getRole());
-                    return new LoginResponse(token, cached.getUsername(), cached.getRole(), tokenProvider.getExpirationMs(), customToken);
+                    LoginResponse response = new LoginResponse(token, cached.getUsername(), cached.getRole(), tokenProvider.getExpirationMs(), customToken);
+                    response.setUserId(cached.getId());
+                    response.setFullName(cached.getFullName());
+                    response.setEmail(cached.getEmail());
+                    response.setPlacementCompleted(isPlacementDoneAcrossEmail(fsUser.getEmail(), fsUser));
+                    return response;
                 }
             }
             throw new BadCredentialsException("Invalid username or password");
@@ -355,6 +374,7 @@ public class UserServiceImpl implements UserService {
         response.setUserId(memoryUser.getId());
         response.setFullName(memoryUser.getFullName());
         response.setEmail(memoryUser.getEmail());
+        response.setPlacementCompleted(false);
         return response;
     }
 
@@ -407,7 +427,7 @@ public class UserServiceImpl implements UserService {
             throw new BadCredentialsException("Firebase token does not contain a valid email");
         }
 
-        User fsUser = userFirestoreRepository != null ? userFirestoreRepository.findByEmailOrUsername(email) : null;
+        User fsUser = resolveCanonicalUserByEmail(email);
         if (fsUser != null && (fsUser.isDeleted() || !fsUser.isEnabled())) {
             throw new BadCredentialsException("Account is disabled or deleted");
         }
@@ -458,11 +478,55 @@ public class UserServiceImpl implements UserService {
         String customToken = (fsUser != null && !canonicalUid.equals(uid))
                 ? createFirebaseCustomTokenIfAvailable(canonicalUid, role)
                 : null;
+        boolean placementDone = fsUser != null
+                ? isPlacementDoneAcrossEmail(email, fsUser)
+                : (userFirestoreRepository != null && userFirestoreRepository.hasPlacementRecord(canonicalUid));
         LoginResponse response = new LoginResponse(token, cached.getUsername(), cached.getRole(), tokenProvider.getExpirationMs(), customToken);
         response.setUserId(canonicalUid);
         response.setFullName(cached.getFullName());
         response.setEmail(cached.getEmail());
+        response.setPlacementCompleted(placementDone);
         return response;
+    }
+
+    private User resolveCanonicalUserByEmail(String email) {
+        if (userFirestoreRepository == null || email == null || email.isBlank()) return null;
+        var matches = userFirestoreRepository.findAllByEmail(email);
+        if (matches.isEmpty()) {
+            return userFirestoreRepository.findByEmailOrUsername(email);
+        }
+        User best = null;
+        int bestScore = -1;
+        for (User candidate : matches) {
+            if (candidate.isDeleted()) continue;
+            int score = 0;
+            if (isPlacementDone(candidate)) score += 10;
+            if (candidate.getTotalXp() > 0 || candidate.getActivePoints() > 0) score += 4;
+            if (candidate.getPassword() != null && !candidate.getPassword().isBlank()) score += 2;
+            if (best == null || score > bestScore) {
+                best = candidate;
+                bestScore = score;
+            }
+        }
+        return best != null ? best : matches.get(0);
+    }
+
+    private boolean isPlacementDone(User user) {
+        if (user == null) return false;
+        if (Boolean.TRUE.equals(user.getPlacementCompleted())) return true;
+        if (Boolean.TRUE.equals(user.getPlacementVerified())) return true;
+        if (user.getPlacementMethod() != null && !user.getPlacementMethod().isBlank()) return true;
+        if (user.getPlacementDetails() != null && !user.getPlacementDetails().isEmpty()) return true;
+        return userFirestoreRepository != null && userFirestoreRepository.hasPlacementRecord(user.getId());
+    }
+
+    private boolean isPlacementDoneAcrossEmail(String email, User primary) {
+        if (isPlacementDone(primary)) return true;
+        if (userFirestoreRepository == null || email == null || email.isBlank()) return false;
+        for (User candidate : userFirestoreRepository.findAllByEmail(email)) {
+            if (!candidate.isDeleted() && isPlacementDone(candidate)) return true;
+        }
+        return false;
     }
 
     private String createFirebaseCustomTokenIfAvailable(String uid, String role) {

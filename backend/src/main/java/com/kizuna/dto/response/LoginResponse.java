@@ -11,6 +11,7 @@ public class LoginResponse {
     private String userId;
     private String fullName;
     private String email;
+    private Boolean placementCompleted;
 
     public LoginResponse() {
     }
@@ -97,5 +98,13 @@ public class LoginResponse {
 
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    public Boolean getPlacementCompleted() {
+        return placementCompleted;
+    }
+
+    public void setPlacementCompleted(Boolean placementCompleted) {
+        this.placementCompleted = placementCompleted;
     }
 }

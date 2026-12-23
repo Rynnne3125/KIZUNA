@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import './index.css';
 import { User } from './user/types/auth';
-import { authService } from './user/services/authService';
+import { authService, hasLocalPlacementCache } from './user/services/authService';
 import { UserNavbar, UserNavTab } from './user/components/UserNavbar';
 import { LoginPage } from './user/pages/LoginPage';
 import { HomePage } from './user/pages/HomePage';
@@ -350,10 +350,18 @@ export default function App() {
   // Khi đăng nhập thành công: Nếu là Admin chuyển ngay đến Admin Dashboard,
   // ngược lại kiểm tra bài test xếp lớp 1 lần duy nhất (đăng ký mới hoặc Google chưa từng làm).
   const handleLoginSuccess = (authenticatedUser: User, justRegistered = false, fromGoogle = false) => {
-    setUser(authenticatedUser);
-    if (authenticatedUser.role === 'ROLE_ADMIN') {
+    const alreadyDone = Boolean(
+      authenticatedUser.placementCompleted ||
+      authenticatedUser.placementVerified ||
+      hasLocalPlacementCache(authenticatedUser.id)
+    );
+    const normalizedUser = alreadyDone && !authenticatedUser.placementCompleted
+      ? { ...authenticatedUser, placementCompleted: true }
+      : authenticatedUser;
+    setUser(normalizedUser);
+    if (normalizedUser.role === 'ROLE_ADMIN') {
       handleTabChange('admin', true);
-    } else if ((justRegistered || fromGoogle) && !authenticatedUser.placementCompleted) {
+    } else if ((justRegistered || fromGoogle) && !alreadyDone) {
       setIsRegistrationPlacement(true);
       setIsPlacementModalOpen(true);
     } else {
@@ -374,7 +382,12 @@ export default function App() {
   };
 
   const hasCompletedPlacement = Boolean(
-    user && (user.placementCompleted || user.placementVerified || latestPlacement?.userId === user.id)
+    user && (
+      user.placementCompleted ||
+      user.placementVerified ||
+      latestPlacement?.userId === user.id ||
+      hasLocalPlacementCache(user.id)
+    )
   );
   const requiresMandatoryPlacement = Boolean(
     user &&

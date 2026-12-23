@@ -57,7 +57,16 @@ function createUseGoogleAuthError(email: string): Error & { code: string; email:
 async function requestBackendJwtLogin(
   usernameOrEmail: string,
   password: string
-): Promise<{ token: string | null; firebaseCustomToken: string | null; username?: string; role?: string }> {
+): Promise<{
+  token: string | null;
+  firebaseCustomToken: string | null;
+  username?: string;
+  role?: string;
+  userId?: string;
+  fullName?: string;
+  email?: string;
+  placementCompleted?: boolean;
+}> {
   if (!usernameOrEmail || !password) return { token: null, firebaseCustomToken: null };
   try {
     const res = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
@@ -76,8 +85,9 @@ async function requestBackendJwtLogin(
       }
       return { token: null, firebaseCustomToken: null };
     }
-    const jwt = payload?.data?.token;
-    const customToken = typeof payload?.data?.firebaseCustomToken === 'string' ? payload.data.firebaseCustomToken : null;
+    const data = payload?.data;
+    const jwt = data?.token;
+    const customToken = typeof data?.firebaseCustomToken === 'string' ? data.firebaseCustomToken : null;
     if (customToken && isFirebaseAuthReady && auth) {
       try {
         await signInWithCustomToken(auth, customToken);
@@ -90,8 +100,12 @@ async function requestBackendJwtLogin(
       return {
         token: jwt,
         firebaseCustomToken: customToken,
-        username: payload?.data?.username,
-        role: payload?.data?.role
+        username: data?.username,
+        role: data?.role,
+        userId: typeof data?.userId === 'string' ? data.userId : undefined,
+        fullName: typeof data?.fullName === 'string' ? data.fullName : undefined,
+        email: typeof data?.email === 'string' ? data.email : undefined,
+        placementCompleted: typeof data?.placementCompleted === 'boolean' ? data.placementCompleted : undefined
       };
     }
   } catch (err: any) {
@@ -103,7 +117,13 @@ async function requestBackendJwtLogin(
 
 async function requestBackendJwtFromFirebase(
   fbUser: any
-): Promise<{ token: string | null; forbiddenMessage?: string; firebaseCustomToken?: string | null; userId?: string }> {
+): Promise<{
+  token: string | null;
+  forbiddenMessage?: string;
+  firebaseCustomToken?: string | null;
+  userId?: string;
+  placementCompleted?: boolean;
+}> {
   try {
     if (!fbUser || typeof fbUser.getIdToken !== 'function') return { token: null };
     const idToken = await fbUser.getIdToken();
@@ -132,7 +152,8 @@ async function requestBackendJwtFromFirebase(
     return {
       token: jwt,
       firebaseCustomToken: typeof data?.firebaseCustomToken === 'string' ? data.firebaseCustomToken : null,
-      userId: typeof data?.userId === 'string' ? data.userId : undefined
+      userId: typeof data?.userId === 'string' ? data.userId : undefined,
+      placementCompleted: typeof data?.placementCompleted === 'boolean' ? data.placementCompleted : undefined
     };
   } catch {
     // Non-fatal fallback
@@ -356,8 +377,25 @@ export function evaluateStreakExpiry(
   return { expired: false, nextStreak: currentStreak, daysDifference: diffDays };
 }
 
+export function hasLocalPlacementCache(userId?: string): boolean {
+  if (!userId || typeof localStorage === 'undefined') return false;
+  try {
+    const raw = localStorage.getItem(`kizuna_placement_${userId}`);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Boolean(parsed?.testedAt || parsed?.assignedLevel);
+  } catch {
+    return false;
+  }
+}
+
 export function isPlacementCompletedDoc(data: any): boolean {
-  return Boolean(data?.placementCompleted || data?.placementVerified || data?.placementDetails?.testedAt);
+  return Boolean(
+    data?.placementCompleted ||
+    data?.placementVerified ||
+    data?.placementDetails?.testedAt ||
+    data?.placementMethod
+  );
 }
 
 export const authService = {
@@ -920,16 +958,18 @@ export const authService = {
             }
             const role: Role = normalizeRole(backendAuth.role);
             const username = backendAuth.username || emailInput.split('@')[0];
+            const resolvedId = backendAuth.userId || (role === 'ROLE_ADMIN' && emailInput === 'banhbeothuy10@gmail.com' ? 'usr_admin_banhbeothuy10' : `usr_${username}`);
             const backendUser: User = {
-              id: role === 'ROLE_ADMIN' && emailInput === 'banhbeothuy10@gmail.com' ? 'usr_admin_banhbeothuy10' : `usr_${username}`,
+              id: resolvedId,
               username,
-              fullName: role === 'ROLE_ADMIN' ? `${username} (Admin)` : username,
-              email: emailInput.includes('@') ? emailInput : `${username}@kizuna.com`,
+              fullName: backendAuth.fullName || (role === 'ROLE_ADMIN' ? `${username} (Admin)` : username),
+              email: backendAuth.email || (emailInput.includes('@') ? emailInput : `${username}@kizuna.com`),
               role,
               activePoints: role === 'ROLE_ADMIN' ? 9999 : 0,
               totalXp: role === 'ROLE_ADMIN' ? 15000 : 0,
               currentStreak: role === 'ROLE_ADMIN' ? 14 : 0,
               level: role === 'ROLE_ADMIN' ? 'N1' : 'Tân binh',
+              placementCompleted: Boolean(backendAuth.placementCompleted || hasLocalPlacementCache(resolvedId)),
               avatarUrl: role === 'ROLE_ADMIN'
                 ? 'https://api.dicebear.com/7.x/bottts/svg?seed=admin'
                 : `https://api.dicebear.com/7.x/avataaars/svg?seed=${username}`
@@ -1207,7 +1247,7 @@ export const authService = {
           weeklyXpWeek: matchedDoc.weeklyXpWeek || currentUser?.weeklyXpWeek,
           level: matchedDoc.level || (currentUser?.level ?? 'Tân binh'),
           placementVerified: matchedDoc.placementVerified ?? currentUser?.placementVerified,
-          placementCompleted: isPlacementCompletedDoc(matchedDoc) || Boolean(currentUser?.placementCompleted),
+          placementCompleted: isPlacementCompletedDoc(matchedDoc) || Boolean(currentUser?.placementCompleted) || hasLocalPlacementCache(matchedDoc.id || matchedDocId),
           placementScore: matchedDoc.placementScore ?? currentUser?.placementScore,
           avatarUrl: matchedDoc.avatarUrl || (currentUser?.avatarUrl ?? (role === 'ROLE_ADMIN' ? 'https://api.dicebear.com/7.x/bottts/svg?seed=admin' : `https://api.dicebear.com/7.x/avataaars/svg?seed=${clean}`)),
           lastActiveDate: matchedDoc.lastActiveDate || currentUser?.lastActiveDate,
@@ -1313,45 +1353,56 @@ export const authService = {
     if (matchedDoc) {
       // Đã có tài khoản: Giữ nguyên toàn bộ tiến độ học tập (XP, Điểm, Streak, Cấp độ)
       const role: Role = isAdmin ? 'ROLE_ADMIN' : normalizeRole(matchedDoc.role);
-      appUser = {
-        id: matchedDoc.id || matchedDocId || fbUser.uid,
-        username: matchedDoc.username || emailClean.split('@')[0],
-        fullName: matchedDoc.fullName || displayName,
-        email: matchedDoc.email || emailClean,
-        role,
-        activePoints: typeof matchedDoc.activePoints === 'number' ? matchedDoc.activePoints : 0,
-        totalXp: typeof matchedDoc.totalXp === 'number' ? matchedDoc.totalXp : 0,
-        currentStreak: typeof matchedDoc.currentStreak === 'number' ? matchedDoc.currentStreak : 0,
-        streakFreezes: typeof matchedDoc.streakFreezes === 'number' ? matchedDoc.streakFreezes : 0,
-        weeklyActivePoints: typeof matchedDoc.weeklyActivePoints === 'number' ? matchedDoc.weeklyActivePoints : 0,
-        weeklyPointsWeek: matchedDoc.weeklyPointsWeek,
-        weeklyXp: typeof matchedDoc.weeklyXp === 'number' ? matchedDoc.weeklyXp : 0,
-        weeklyXpWeek: matchedDoc.weeklyXpWeek,
-        level: matchedDoc.level || 'Tân binh',
-        placementVerified: matchedDoc.placementVerified,
-        placementCompleted: isPlacementCompletedDoc(matchedDoc),
-        placementScore: matchedDoc.placementScore,
-        avatarUrl: matchedDoc.avatarUrl || photoURL,
-        lastActiveDate: matchedDoc.lastActiveDate,
-        lastStudiedAt: matchedDoc.lastStudiedAt
-      };
+        const resolvedUserId = matchedDoc.id || matchedDocId || fbUser.uid;
+        const placementDone = Boolean(
+          isPlacementCompletedDoc(matchedDoc) ||
+          exchangeRes.placementCompleted ||
+          hasLocalPlacementCache(resolvedUserId)
+        );
+        appUser = {
+          id: resolvedUserId,
+          username: matchedDoc.username || emailClean.split('@')[0],
+          fullName: matchedDoc.fullName || displayName,
+          email: matchedDoc.email || emailClean,
+          role,
+          activePoints: typeof matchedDoc.activePoints === 'number' ? matchedDoc.activePoints : 0,
+          totalXp: typeof matchedDoc.totalXp === 'number' ? matchedDoc.totalXp : 0,
+          currentStreak: typeof matchedDoc.currentStreak === 'number' ? matchedDoc.currentStreak : 0,
+          streakFreezes: typeof matchedDoc.streakFreezes === 'number' ? matchedDoc.streakFreezes : 0,
+          weeklyActivePoints: typeof matchedDoc.weeklyActivePoints === 'number' ? matchedDoc.weeklyActivePoints : 0,
+          weeklyPointsWeek: matchedDoc.weeklyPointsWeek,
+          weeklyXp: typeof matchedDoc.weeklyXp === 'number' ? matchedDoc.weeklyXp : 0,
+          weeklyXpWeek: matchedDoc.weeklyXpWeek,
+          level: matchedDoc.level || 'Tân binh',
+          placementVerified: matchedDoc.placementVerified,
+          placementCompleted: placementDone,
+          placementScore: matchedDoc.placementScore,
+          avatarUrl: matchedDoc.avatarUrl || photoURL,
+          lastActiveDate: matchedDoc.lastActiveDate,
+          lastStudiedAt: matchedDoc.lastStudiedAt
+        };
 
-      const streakRes = await this.checkAndUpdateDailyStreak(appUser);
-      if (streakRes?.user) {
-        appUser = streakRes.user;
-      }
-
-      // Cập nhật avatarUrl nếu chưa có (giữ nguyên mật khẩu/provider gốc nếu tài khoản đã có mật khẩu)
-      if (db && matchedDocId && !matchedDoc.avatarUrl) {
-        try {
-          await updateDoc(doc(db, 'users', matchedDocId), {
-            authProvider: matchedDoc.password ? 'google_linked' : 'google',
-            avatarUrl: photoURL
-          });
-        } catch (uErr) {
-          console.warn('[Firestore] Lỗi cập nhật avatarUrl cho Google user:', uErr);
+        const streakRes = await this.checkAndUpdateDailyStreak(appUser);
+        if (streakRes?.user) {
+          appUser = streakRes.user;
         }
-      }
+
+        // Heal placementCompleted & avatarUrl on Firestore if missing
+        if (db && matchedDocId && (!matchedDoc.avatarUrl || (placementDone && !matchedDoc.placementCompleted))) {
+          try {
+            const patch: Record<string, any> = {};
+            if (!matchedDoc.avatarUrl) {
+              patch.authProvider = matchedDoc.password ? 'google_linked' : 'google';
+              patch.avatarUrl = photoURL;
+            }
+            if (placementDone && !matchedDoc.placementCompleted) {
+              patch.placementCompleted = true;
+            }
+            await updateDoc(doc(db, 'users', matchedDocId), patch);
+          } catch (uErr) {
+            console.warn('[Firestore] Lỗi cập nhật thông tin cho Google user:', uErr);
+          }
+        }
     } else {
       // Người dùng mới: Kiểm tra cổng đăng ký mới có đang mở không (trừ tài khoản Admin)
       if (!isAdmin) {
