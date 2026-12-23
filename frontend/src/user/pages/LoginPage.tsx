@@ -9,8 +9,9 @@ import {
   Eye, EyeOff, Check, Sun, Moon, WifiOff
 } from 'lucide-react';
 import { authService } from '../services/authService';
+import { fetchPublicSystemStatus } from '../services/systemStatusService';
 import { User as KizunaUser } from '../types/auth';
-import { validateEmail, validatePassword } from '../utils/authValidation';
+import { validateEmail, validateFullName, validatePassword } from '../utils/authValidation';
 import { useTheme } from '../hooks/useTheme';
 
 export interface LoginPageProps {
@@ -89,10 +90,31 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
+  const regFullNameCheck = validateFullName(regFullName);
   const regPasswordCheck = validatePassword(regPassword);
   const [regStep, setRegStep] = useState<'FORM' | 'OTP'>('FORM');
   const [otpCode, setOtpCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [allowNewRegistrations, setAllowNewRegistrations] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const loadRegistrationPolicy = () => {
+      fetchPublicSystemStatus()
+        .then(status => {
+          if (active) {
+            setAllowNewRegistrations(status.allowNewRegistrations);
+          }
+        })
+        .catch(() => {});
+    };
+    loadRegistrationPolicy();
+    window.addEventListener('kizuna_system_settings_updated', loadRegistrationPolicy);
+    return () => {
+      active = false;
+      window.removeEventListener('kizuna_system_settings_updated', loadRegistrationPolicy);
+    };
+  }, [isLoginMode]);
 
   // Chỉ cho phép quick-login Admin ở chế độ dev (import.meta.env.DEV), tuyệt đối tắt ở bản build production
   const isLocalhost = Boolean(import.meta.env.DEV) && typeof window !== 'undefined' && (
@@ -231,8 +253,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setError(null);
     setSuccessMsg(null);
 
+    if (!allowNewRegistrations) {
+      setError('Hệ thống hiện đang tạm đóng cổng đăng ký tài khoản mới. Vui lòng quay lại sau.');
+      return;
+    }
+
     if (!regFullName.trim() || !regEmail.trim() || !regPassword.trim()) {
       setError('Vui lòng điền đầy đủ tất cả thông tin đăng ký.');
+      return;
+    }
+
+    const fullNameCheck = validateFullName(regFullName);
+    if (!fullNameCheck.isValid) {
+      setError(fullNameCheck.error || 'Họ và tên không đúng định dạng (không nhập email, số điện thoại hay ký tự đặc biệt).');
       return;
     }
 
@@ -248,11 +281,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
-
     setLoading(true);
 
     try {
-      await authService.sendRegistrationOtp(regEmail, regFullName);
+      await authService.sendRegistrationOtp(regEmail, fullNameCheck.normalized || regFullName);
       setRegStep('OTP');
       setResendCooldown(60);
       setSuccessMsg(null);
@@ -279,10 +311,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
-  // Step 2: Check OTP from user input and create account in Firestore
+  // Step 2: Check OTP from user input and create account
   const handleVerifyOtpAndCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (!allowNewRegistrations) {
+      setError('Hệ thống hiện đang tạm đóng cổng đăng ký tài khoản mới. Vui lòng quay lại sau.');
+      return;
+    }
 
     const cleanOtp = otpCode.trim();
     if (!cleanOtp || cleanOtp.length !== 6) {
@@ -290,10 +327,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
-    // Kiểm tra tính hợp lệ của mã OTP
-    const verifyRes = authService.verifyOtp(regEmail, cleanOtp);
-    if (!verifyRes.valid) {
-      setError(verifyRes.error || 'Mã OTP không chính xác hoặc đã hết hạn.');
+    const fullNameCheck = validateFullName(regFullName);
+    if (!fullNameCheck.isValid) {
+      setError(fullNameCheck.error || 'Họ và tên không hợp lệ.');
       return;
     }
 
@@ -309,18 +345,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
+    // Kiểm tra mã OTP (chưa xóa OTP trước khi register thành công để tránh mất phiên khi có lỗi mạng)
+    const verifyRes = authService.verifyOtp(regEmail, cleanOtp, false);
+    if (!verifyRes.valid) {
+      setError(verifyRes.error || 'Mã OTP không chính xác hoặc đã hết hạn.');
+      return;
+    }
+
     setLoading(true);
 
     try {
-      // Đăng ký và lưu Firestore collection 'users'
+      // Đăng ký và lưu hồ sơ người dùng
       const res = await authService.register({
-        fullName: regFullName.trim(),
+        fullName: fullNameCheck.normalized || regFullName.trim(),
         email: regEmail.trim(),
         password: regPassword.trim(),
         role: 'ROLE_USER'
       });
 
-      onLoginSuccess(res.user, true);
+      authService.clearPendingOtp();
+      setSuccessMsg('Xác thực mã OTP thành công! Tài khoản của bạn đã được kích hoạt.');
+      setTimeout(() => {
+        onLoginSuccess(res.user, true);
+      }, 800);
     } catch (err: any) {
       setError(err.message || 'Lỗi tạo tài khoản. Vui lòng thử lại sau.');
       setLoading(false);
@@ -595,6 +642,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     <input type="text" name="chrome_anti_autofill_reg_user" style={{ display: 'none' }} tabIndex={-1} aria-hidden="true" autoComplete="off" />
                     <input type="password" name="chrome_anti_autofill_reg_pwd" style={{ display: 'none' }} tabIndex={-1} aria-hidden="true" autoComplete="off" />
 
+                    {/* Thông báo khi Quản trị viên tạm đóng cổng đăng ký mới */}
+                    {!allowNewRegistrations && (
+                      <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-semibold flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <span>Cổng đăng ký tài khoản mới hiện đang tạm đóng bởi Quản trị viên. Vui lòng quay lại sau hoặc đăng nhập nếu bạn đã có tài khoản.</span>
+                      </div>
+                    )}
+
                     <div className="space-y-1 group">
                       <Label htmlFor="reg-fullname" className="text-slate-700 dark:text-slate-300 font-semibold text-xs uppercase tracking-wide">
                         Họ và tên
@@ -608,11 +663,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                           autoComplete="name"
                           value={regFullName}
                           onChange={e => setRegFullName(e.target.value)}
+                          disabled={!allowNewRegistrations}
                           required 
                           placeholder="Ví dụ: Nguyễn Văn A" 
-                          className="pl-10 h-10 bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 hover:border-emerald-300 dark:hover:border-emerald-600 focus-visible:border-emerald-600 focus-visible:ring-4 focus-visible:ring-emerald-500/10 rounded-xl" 
+                          className={`pl-10 h-10 bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 hover:border-emerald-300 dark:hover:border-emerald-600 focus-visible:border-emerald-600 focus-visible:ring-4 focus-visible:ring-emerald-500/10 rounded-xl ${
+                            regFullName.trim().length > 0 && !regFullNameCheck.isValid ? 'border-rose-400 dark:border-rose-600' : ''
+                          }`}
                         />
                       </div>
+                      {regFullName.trim().length > 0 && !regFullNameCheck.isValid && (
+                        <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">{regFullNameCheck.error}</p>
+                      )}
                     </div>
                     
                     <div className="space-y-1 group">
@@ -710,10 +771,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     <div className="pt-2">
                       <button 
                         type="submit" 
-                        disabled={loading}
-                        className="w-full h-11 sm:h-12 flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 text-white rounded-xl shadow-md shadow-emerald-600/25 font-bold text-sm sm:text-[15px] transition-all cursor-pointer"
+                        disabled={loading || !allowNewRegistrations}
+                        className="w-full h-11 sm:h-12 flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 text-white rounded-xl shadow-md shadow-emerald-600/25 font-bold text-sm sm:text-[15px] transition-all cursor-pointer disabled:cursor-not-allowed"
                       >
-                        {loading ? (
+                        {!allowNewRegistrations ? (
+                          <span>Cổng đăng ký đang tạm đóng</span>
+                        ) : loading ? (
                           <div className="flex items-center gap-2">
                             <RefreshCw className="animate-spin h-4 w-4" />
                             <span>Đang gửi mã OTP đến email...</span>
@@ -729,18 +792,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
                     {/* Phân cách hoặc tiếp tục với Google */}
                     <div className="relative my-3 flex items-center justify-center">
-                      <div className="border-t border-slate-200 w-full" />
-                      <span className="bg-white px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0">
+                      <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
+                      <span className="bg-white dark:bg-slate-900 px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0">
                         Hoặc tiếp tục với
                       </span>
-                      <div className="border-t border-slate-200 w-full" />
+                      <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
                     </div>
 
                     <button
                       type="button"
                       onClick={handleGoogleSignIn}
-                      disabled={loading}
-                      className="w-full h-11 sm:h-12 flex items-center justify-center gap-3 bg-white hover:bg-slate-50 active:bg-slate-100 disabled:opacity-60 text-slate-700 font-semibold rounded-xl border border-slate-200 hover:border-slate-300 shadow-xs text-sm sm:text-[15px] transition-all cursor-pointer"
+                      disabled={loading || !allowNewRegistrations}
+                      className="w-full h-11 sm:h-12 flex items-center justify-center gap-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 active:bg-slate-100 disabled:opacity-60 text-slate-700 dark:text-slate-200 font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:border-slate-300 shadow-xs text-sm sm:text-[15px] transition-all cursor-pointer disabled:cursor-not-allowed"
                     >
                       <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
                         <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />

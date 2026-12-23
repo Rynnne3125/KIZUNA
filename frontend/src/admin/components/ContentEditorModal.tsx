@@ -20,6 +20,17 @@ interface ContentEditorModalProps {
   onDeleted: (kind: ContentKind, id: string) => void;
 }
 
+function sanitizeGrammarField(raw: unknown): string {
+  const str = String(raw ?? '').trim();
+  if (!str) return '';
+  if (!str.includes('[INFO]')) return str;
+  return str
+    .split('|')
+    .map(part => part.replace(/\[INFO\]/g, '').trim())
+    .filter(Boolean)
+    .join(' | ');
+}
+
 export const ContentEditorModal: React.FC<ContentEditorModalProps> = ({
   isOpen,
   kind,
@@ -95,7 +106,7 @@ export const ContentEditorModal: React.FC<ContentEditorModalProps> = ({
         setPattern(String(item.pattern || item.title || ''));
         setTitleVi(String(item.titleVi || item.meaning || ''));
         setExplanation(String(item.explanation || item.meaning || ''));
-        setNuanceReason(String(item.nuanceReason || ''));
+        setNuanceReason(sanitizeGrammarField(item.nuanceReason));
         setMasterExampleJp(String(item.masterExampleJp || ''));
         setMasterExampleVi(String(item.masterExampleVi || ''));
       } else if (kind === 'kanji') {
@@ -417,7 +428,7 @@ export const ContentEditorModal: React.FC<ContentEditorModalProps> = ({
                     <option value="Danh từ">Danh từ (名詞)</option>
                     <option value="Động từ nhóm 1">Động từ nhóm 1 (五段)</option>
                     <option value="Động từ nhóm 2">Động từ nhóm 2 (一段)</option>
-                    <option value="Động từ nhóm 3">Động từ nhóm 3 (불규칙)</option>
+                    <option value="Động từ nhóm 3">Động từ nhóm 3 (変格・する/くる)</option>
                     <option value="Tính từ -i">Tính từ đuôi -i (い形容詞)</option>
                     <option value="Tính từ -na">Tính từ đuôi -na (な形容詞)</option>
                     <option value="Phó từ">Phó từ (副詞)</option>

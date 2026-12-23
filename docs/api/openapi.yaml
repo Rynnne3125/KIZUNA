@@ -38,6 +38,17 @@ components:
           type: string
         password:
           type: string
+    RegisterRequest:
+      type: object
+      required: [fullName, email, password]
+      properties:
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        password:
+          type: string
     PlacementAssessmentRequest:
       type: object
       required: [levels, candidates]
@@ -141,6 +152,39 @@ paths:
       responses:
         '200':
           description: Current SystemSettings state
+  /api/v1/auth/check-email:
+    get:
+      tags: [Auth]
+      summary: Check email availability and registration gate status
+      parameters:
+        - in: query
+          name: email
+          required: true
+          schema:
+            type: string
+            format: email
+      responses:
+        '200':
+          description: Availability check completed
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new learner account (ROLE_USER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created and JWT issued
+        '400':
+          description: Invalid full name, email, or password format
+        '403':
+          description: New registrations disabled by system settings
+        '409':
+          description: Email already registered
   /api/v1/auth/login:
     post:
       tags: [Auth]
@@ -210,6 +254,15 @@ paths:
       responses:
         '201':
           description: Appeal created with PENDING status
+  /api/v1/ai/lesson-challenge:
+    post:
+      tags: [AI]
+      summary: Generate customizable 8-20 multiple-choice A.I. Challenge quiz from Vocabulary or Grammar lesson via Gemini JSON schema
+      responses:
+        '200':
+          description: Generated A.I. Challenge bundle (reading passage + 8-20 MCQs with explanations)
+        '400':
+          description: Validation error (questionCount outside 8-20 or empty lesson items)
   /api/v1/curriculum/stages:
     get:
       tags: [Curriculum]
@@ -340,6 +393,141 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: Updated }
+  /api/v1/admin/grammar/bulk:
+    post:
+      tags: [Admin Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: Bulk import grammar items from CSV/JSON (ROLE_ADMIN)
+      responses:
+        '201': { description: Imported }
+  /api/v1/admin/exams/{id}:
+    get:
+      tags: [Admin Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: Fetch full JLPT exam detail including questionSets (ROLE_ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Exam detail returned }
+        '404': { description: Exam not found }
+    put:
+      tags: [Admin Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: Update JLPT exam metadata and questionSets, recomputing counts (ROLE_ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Exam updated }
+  /api/v1/admin/exams/upload-audio:
+    post:
+      tags: [Admin Curriculum]
+      security: [{ bearerAuth: [] }]
+      summary: Upload JLPT listening audio (.mp3) and return public audio URL (ROLE_ADMIN)
+      responses:
+        '201': { description: Audio uploaded }
+        '400': { description: Invalid file type or size }
+        '502': { description: Storage upstream error }
+  /api/v1/notifications/public-config:
+    get:
+      tags: [Notifications]
+      summary: Public OneSignal Web SDK App ID configuration (no secret key exposed)
+      responses:
+        '200': { description: OK }
+  /api/v1/notifications:
+    get:
+      tags: [Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: List delivered in-app notifications visible to the authenticated user (ROLE_USER or ROLE_ADMIN)
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, default: 30, minimum: 1, maximum: 100 }
+      responses:
+        '200': { description: OK }
+  /api/v1/notifications/public-config:
+    get:
+      tags: [Notifications]
+      summary: Read public Firebase Cloud Messaging (FCM) push configuration (VAPID key & readiness)
+      responses:
+        '200': { description: OK }
+  /api/v1/notifications/fcm-token:
+    post:
+      tags: [Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Register Web or Android FCM device token for the current user (ROLE_USER / ROLE_ADMIN)
+      responses:
+        '200': { description: Registered }
+        '400': { description: Invalid token }
+    delete:
+      tags: [Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Unregister an FCM device token
+      responses:
+        '200': { description: Unregistered }
+  /api/v1/admin/notifications:
+    get:
+      tags: [Admin Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: List Firebase FCM & In-App notification campaigns (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Admin Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Send immediate, scheduled, or daily recurring notification via FCM & In-App Bell to all or selected users (ROLE_ADMIN)
+      responses:
+        '201': { description: Campaign created }
+        '400': { description: Validation error }
+  /api/v1/admin/notifications/config:
+    put:
+      tags: [Admin Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Update runtime OneSignal App ID and REST API key (ROLE_ADMIN)
+      responses:
+        '200': { description: Updated }
+  /api/v1/admin/notifications/{id}/toggle:
+    patch:
+      tags: [Admin Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Pause or resume a daily recurring OneSignal notification campaign (ROLE_ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Toggled }
+  /api/v1/admin/notifications/{id}/trigger:
+    post:
+      tags: [Admin Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Manually dispatch a notification campaign immediately (ROLE_ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Triggered }
+  /api/v1/admin/notifications/{id}:
+    delete:
+      tags: [Admin Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Cancel and delete a notification campaign (ROLE_ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Deleted }
   /api/v1/admin/curriculum/backup:
     get:
       tags: [Admin Curriculum]

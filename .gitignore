@@ -79,6 +79,9 @@ frontend/public/local-review-model/
 frontend/.env
 frontend/.env.*
 !frontend/.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
 
 
 

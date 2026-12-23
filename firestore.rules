@@ -1,6 +1,74 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (KIZUNA)
+// ===============================================================
+//
+// Collection: users
+// Document ID: Firebase Auth UID (`request.auth.uid`) or admin-provisioned `usr_*`
+// Fields:
+//   - id: string (optional, <= 128 chars; immutable for non-admin)
+//   - username: string (optional, <= 100 chars)
+//   - fullName: string (optional, <= 150 chars)
+//   - email: string (required on create, 3..254 chars; immutable for non-admin)
+//   - password: string (optional, <= 256 chars, hashed; admin-only on update)
+//   - authProvider: string (optional, <= 64 chars)
+//   - role: string (required, enum: 'ROLE_USER' | 'ROLE_ADMIN'; admin-only for ROLE_ADMIN)
+//   - status: string (optional, enum: 'ACTIVE' | 'BANNED' | 'DELETED' | 'INACTIVE'; admin-only on update)
+//   - enabled: bool (optional; admin-only on update)
+//   - isDeleted / deleted: bool (optional; admin-only on update)
+//   - level: string (optional, <= 64 chars)
+//   - totalXp, activePoints, currentStreak, longestStreak, previousStreak,
+//     previousActivePoints, streakFreezes, weeklyActivePoints, weeklyXp,
+//     placementScore: number >= 0 (optional/nullable)
+//   - weeklyPointsWeek, weeklyXpWeek, lastActiveDate: string (optional/nullable, <= 32 chars)
+//   - avatarUrl: string (optional/nullable, <= 2048 chars)
+//   - placementVerified: bool (optional/nullable)
+//   - placementMethod: string (optional/nullable, <= 64 chars)
+//   - placementDetails: map (optional/nullable, <= 40 top-level keys)
+//   - lastAntiCheatNote: string (optional/nullable, <= 500 chars; admin-only on update)
+//   - lastStudiedAt, createdAt, updatedAt: timestamp or ISO string <= 64 chars (optional/nullable)
+//
+// Master Curriculum Collections (read: public; write: admin):
+//   stages, milestones, milestone_quests, vocabulary_items, kanji_dictionary,
+//   grammar_items, jlpt_exam_catalog, jlpt_exams, video_lessons, exam_ai_explanations_v2
+//
+// Isolated Learner Progress Collections (read/write: owner by userId or admin):
+//   user_progress, user_srs_items, user_exam_results, daily_quests
+//
+// Leaderboard Collection (read: signed-in; write: owner or admin):
+//   leaderboard/{userId}
+//
+// AI Governance & Operations:
+//   ai_evaluation_audits/{auditId} (read: owner or admin; create: owner with PENDING or admin; update/delete: admin)
+//   system_config/{docId} (read: public for pre-auth maintenance/registration flags; write: admin)
+//   admin_activity_logs/{docId}, ai_placement_logs/{docId} (read/write: admin only)
+//
+// Notifications:
+//   notification_campaigns/{campaignId} (read/write: admin only; validated on create/update)
+//     Fields: id (<=128), title (required <=200), message (required <=1000), url (<=500),
+//             deliveryType ('IMMEDIATE'|'SCHEDULED'|'DAILY'), audienceType (required 'ALL'|'SELECTED_USERS'),
+//             recipientUserIds (list <=500), recipientLabels (list <=500), scheduledAt (timestamp|ISO <=64),
+//             dailyTime (<=16), timezone (<=64), active (bool),
+//             status ('SENT'|'SCHEDULED'|'ACTIVE_DAILY'|'PAUSED'|'CANCELLED'|'SIMULATED'|'FAILED'),
+//             oneSignalNotificationId (<=128), deliveryNote (<=1000), lastSentAt (timestamp|ISO <=64),
+//             lastTriggeredDate (<=32), sentCount (number >=0), createdBy (<=150),
+//             createdAt/updatedAt (timestamp|ISO <=64; id & createdAt immutable on update)
+//   user_notifications/{notifId} (read: admin or signed-in learner matching audienceType == 'ALL' or
+//     uid in recipientUserIds; create/update/delete: admin only with schema validation on create/update)
+//     Fields: id (<=128), campaignId (<=128), title (required <=200), message (required <=1000),
+//             url (<=500), deliveryType ('IMMEDIATE'|'SCHEDULED'|'DAILY'),
+//             audienceType (required 'ALL'|'SELECTED_USERS'), recipientUserIds (list <=500),
+//             createdBy (<=150), createdAt (timestamp|ISO <=64; id & createdAt immutable on update)
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
     function isSignedIn() {
       return request.auth != null;
     }
@@ -9,12 +77,259 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isBootstrapAdmin() {
+      return isSignedIn() &&
+        request.auth.token.get('email_verified', false) == true &&
+        request.auth.token.get('email', '') is string &&
+        request.auth.token.get('email', '').lower() in [
+          'banhbeothuy10@gmail.com',
+          'phongtt.23it@vku.udn.vn',
+          'admin@kizuna.com'
+        ];
+    }
+
     function isAdmin() {
       return isSignedIn() && (
-        request.auth.token.role == 'ROLE_ADMIN' ||
+        request.auth.token.get('role', '') == 'ROLE_ADMIN' ||
+        isBootstrapAdmin() ||
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ROLE_ADMIN')
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'ROLE_ADMIN')
       );
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function isOptionalNonNegativeNumber(data, field) {
+      return !(field in data) || data[field] == null ||
+        ((data[field] is int || data[field] is float) && data[field] >= 0);
+    }
+
+    function isOptionalTimestampOrIso(data, field) {
+      return !(field in data) || data[field] == null ||
+        data[field] is timestamp ||
+        (data[field] is string && data[field].size() <= 64);
+    }
+
+    function isOptionalList(data, field, maxSize) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUserRole(role) {
+      return role is string && role in ['ROLE_USER', 'ROLE_ADMIN'];
+    }
+
+    function isValidUser(data) {
+      return ('role' in data && isValidUserRole(data.role)) &&
+        isOptionalString(data, 'id', 128) &&
+        isOptionalString(data, 'username', 100) &&
+        isOptionalString(data, 'fullName', 150) &&
+        isOptionalString(data, 'email', 254) &&
+        isOptionalString(data, 'password', 256) &&
+        isOptionalString(data, 'authProvider', 64) &&
+        (!('status' in data) || data.status == null ||
+          (data.status is string && data.status in ['ACTIVE', 'BANNED', 'DELETED', 'INACTIVE'])) &&
+        isOptionalBool(data, 'enabled') &&
+        isOptionalBool(data, 'isDeleted') &&
+        isOptionalBool(data, 'deleted') &&
+        isOptionalString(data, 'level', 64) &&
+        isOptionalNonNegativeNumber(data, 'totalXp') &&
+        isOptionalNonNegativeNumber(data, 'activePoints') &&
+        isOptionalNonNegativeNumber(data, 'currentStreak') &&
+        isOptionalNonNegativeNumber(data, 'longestStreak') &&
+        isOptionalNonNegativeNumber(data, 'previousStreak') &&
+        isOptionalNonNegativeNumber(data, 'previousActivePoints') &&
+        isOptionalNonNegativeNumber(data, 'streakFreezes') &&
+        isOptionalNonNegativeNumber(data, 'weeklyActivePoints') &&
+        isOptionalString(data, 'weeklyPointsWeek', 32) &&
+        isOptionalNonNegativeNumber(data, 'weeklyXp') &&
+        isOptionalString(data, 'weeklyXpWeek', 32) &&
+        isOptionalString(data, 'avatarUrl', 2048) &&
+        isOptionalBool(data, 'placementVerified') &&
+        isOptionalNonNegativeNumber(data, 'placementScore') &&
+        isOptionalString(data, 'placementMethod', 64) &&
+        (!('placementDetails' in data) || data.placementDetails == null ||
+          (data.placementDetails is map && data.placementDetails.keys().size() <= 40)) &&
+        isOptionalString(data, 'lastAntiCheatNote', 500) &&
+        isOptionalString(data, 'lastActiveDate', 32) &&
+        isOptionalTimestampOrIso(data, 'lastStudiedAt') &&
+        isOptionalTimestampOrIso(data, 'createdAt') &&
+        isOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    function hasAllowedUserCreateKeys(data) {
+      return data.keys().hasOnly([
+        'id',
+        'username',
+        'fullName',
+        'email',
+        'password',
+        'authProvider',
+        'role',
+        'status',
+        'enabled',
+        'isDeleted',
+        'deleted',
+        'level',
+        'totalXp',
+        'activePoints',
+        'currentStreak',
+        'longestStreak',
+        'previousStreak',
+        'previousActivePoints',
+        'streakFreezes',
+        'weeklyActivePoints',
+        'weeklyPointsWeek',
+        'weeklyXp',
+        'weeklyXpWeek',
+        'avatarUrl',
+        'placementVerified',
+        'placementMethod',
+        'placementScore',
+        'placementDetails',
+        'lastAntiCheatNote',
+        'lastActiveDate',
+        'lastStudiedAt',
+        'createdAt',
+        'updatedAt'
+      ]);
+    }
+
+    function isValidOwnerUserCreate(userId, data) {
+      return isOwner(userId) &&
+        data.role == 'ROLE_USER' &&
+        (!('id' in data) || data.id == userId) &&
+        (!('enabled' in data) || data.enabled == true) &&
+        (!('isDeleted' in data) || data.isDeleted == false) &&
+        (!('deleted' in data) || data.deleted == false) &&
+        (!('status' in data) || data.status == 'ACTIVE') &&
+        (!('email' in request.auth.token) ||
+         !(request.auth.token.email is string) ||
+         data.email.lower() == request.auth.token.email.lower());
+    }
+
+    function isValidOwnerUserUpdate(userId) {
+      return isOwner(userId) &&
+        request.resource.data.get('role', '') == resource.data.get('role', '') &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'username',
+          'fullName',
+          'avatarUrl',
+          'authProvider',
+          'level',
+          'activePoints',
+          'totalXp',
+          'currentStreak',
+          'longestStreak',
+          'streakFreezes',
+          'weeklyActivePoints',
+          'weeklyPointsWeek',
+          'weeklyXp',
+          'weeklyXpWeek',
+          'placementVerified',
+          'placementMethod',
+          'placementScore',
+          'placementDetails',
+          'lastActiveDate',
+          'lastStudiedAt',
+          'updatedAt'
+        ]);
+    }
+
+    function isValidNotificationCampaign(data) {
+      return data.keys().hasOnly([
+          'id',
+          'title',
+          'message',
+          'url',
+          'deliveryType',
+          'audienceType',
+          'recipientUserIds',
+          'recipientLabels',
+          'scheduledAt',
+          'dailyTime',
+          'timezone',
+          'active',
+          'status',
+          'oneSignalNotificationId',
+          'deliveryNote',
+          'lastSentAt',
+          'lastTriggeredDate',
+          'sentCount',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isOptionalString(data, 'id', 128) &&
+        ('title' in data && data.title is string && data.title.size() > 0 && data.title.size() <= 200) &&
+        ('message' in data && data.message is string && data.message.size() > 0 && data.message.size() <= 1000) &&
+        isOptionalString(data, 'url', 500) &&
+        (!('deliveryType' in data) || data.deliveryType == null ||
+          (data.deliveryType is string && data.deliveryType in ['IMMEDIATE', 'SCHEDULED', 'DAILY'])) &&
+        ('audienceType' in data && data.audienceType is string &&
+          data.audienceType in ['ALL', 'SELECTED_USERS']) &&
+        isOptionalList(data, 'recipientUserIds', 500) &&
+        isOptionalList(data, 'recipientLabels', 500) &&
+        isOptionalTimestampOrIso(data, 'scheduledAt') &&
+        isOptionalString(data, 'dailyTime', 16) &&
+        isOptionalString(data, 'timezone', 64) &&
+        isOptionalBool(data, 'active') &&
+        (!('status' in data) || data.status == null ||
+          (data.status is string && data.status in [
+            'SENT',
+            'SCHEDULED',
+            'ACTIVE_DAILY',
+            'PAUSED',
+            'CANCELLED',
+            'SIMULATED',
+            'FAILED'
+          ])) &&
+        isOptionalString(data, 'oneSignalNotificationId', 128) &&
+        isOptionalString(data, 'deliveryNote', 1000) &&
+        isOptionalTimestampOrIso(data, 'lastSentAt') &&
+        isOptionalString(data, 'lastTriggeredDate', 32) &&
+        isOptionalNonNegativeNumber(data, 'sentCount') &&
+        isOptionalString(data, 'createdBy', 150) &&
+        isOptionalTimestampOrIso(data, 'createdAt') &&
+        isOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidUserNotification(data) {
+      return data.keys().hasOnly([
+          'id',
+          'campaignId',
+          'title',
+          'message',
+          'url',
+          'deliveryType',
+          'audienceType',
+          'recipientUserIds',
+          'createdBy',
+          'createdAt'
+        ]) &&
+        isOptionalString(data, 'id', 128) &&
+        isOptionalString(data, 'campaignId', 128) &&
+        ('title' in data && data.title is string && data.title.size() > 0 && data.title.size() <= 200) &&
+        ('message' in data && data.message is string && data.message.size() > 0 && data.message.size() <= 1000) &&
+        isOptionalString(data, 'url', 500) &&
+        (!('deliveryType' in data) || data.deliveryType == null ||
+          (data.deliveryType is string && data.deliveryType in ['IMMEDIATE', 'SCHEDULED', 'DAILY'])) &&
+        ('audienceType' in data && data.audienceType is string &&
+          data.audienceType in ['ALL', 'SELECTED_USERS']) &&
+        isOptionalList(data, 'recipientUserIds', 500) &&
+        isOptionalString(data, 'createdBy', 150) &&
+        isOptionalTimestampOrIso(data, 'createdAt');
     }
 
     // Master curriculum is publicly readable (no PII) and writable only by admins
@@ -61,41 +376,67 @@ service cloud.firestore {
 
     // User profile & isolated progress
     match /users/{userId} {
-      allow read: if isOwner(userId) || isAdmin() || (isSignedIn() && resource != null && resource.data.email == request.auth.token.email);
-      allow create: if isOwner(userId) && request.resource.data.role == 'ROLE_USER';
-      allow update: if isAdmin() || (isOwner(userId) && request.resource.data.role == resource.data.role);
+      allow read: if isOwner(userId) || isAdmin() || (
+        isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        resource != null &&
+        resource.data.email == request.auth.token.email
+      );
+      allow create: if isValidUser(request.resource.data) &&
+        hasAllowedUserCreateKeys(request.resource.data) &&
+        'email' in request.resource.data &&
+        request.resource.data.email is string &&
+        request.resource.data.email.size() >= 3 &&
+        (isValidOwnerUserCreate(userId, request.resource.data) || isAdmin());
+      allow update: if isValidUser(request.resource.data) &&
+        (isAdmin() || isValidOwnerUserUpdate(userId));
       allow delete: if isAdmin();
     }
 
     match /user_progress/{docId} {
       allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
-      allow write: if isSignedIn() && (request.resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAdmin() || (isSignedIn() && request.resource.data.get('userId', '') == request.auth.uid);
+      allow update: if isAdmin() || (isSignedIn() && resource.data.get('userId', '') == request.auth.uid && request.resource.data.get('userId', '') == request.auth.uid);
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
     }
 
     match /user_srs_items/{docId} {
       allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
-      allow write: if isSignedIn() && (request.resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAdmin() || (isSignedIn() && request.resource.data.get('userId', '') == request.auth.uid);
+      allow update: if isAdmin() || (isSignedIn() && resource.data.get('userId', '') == request.auth.uid && request.resource.data.get('userId', '') == request.auth.uid);
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
     }
 
     match /user_exam_results/{docId} {
       allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
-      allow write: if isSignedIn() && (request.resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAdmin() || (isSignedIn() && request.resource.data.get('userId', '') == request.auth.uid);
+      allow update: if isAdmin() || (isSignedIn() && resource.data.get('userId', '') == request.auth.uid && request.resource.data.get('userId', '') == request.auth.uid);
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
     }
 
     match /daily_quests/{docId} {
       allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
-      allow write: if isSignedIn() && (request.resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAdmin() || (isSignedIn() && request.resource.data.get('userId', '') == request.auth.uid);
+      allow update: if isAdmin() || (isSignedIn() && resource.data.get('userId', '') == request.auth.uid && request.resource.data.get('userId', '') == request.auth.uid);
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
     }
 
     match /leaderboard/{userId} {
       allow read: if isSignedIn();
-      allow write: if isOwner(userId) || isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() || isOwner(userId) ||
+        (isSignedIn() && request.resource.data.get('userId', '') == request.auth.uid);
+      allow update: if isAdmin() ||
+        (isOwner(userId) && (!('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid)) ||
+        (isSignedIn() && resource.data.get('userId', '') == request.auth.uid && request.resource.data.get('userId', '') == request.auth.uid);
+      allow delete: if isAdmin() || isOwner(userId);
     }
 
     // AI governance & operations
     match /ai_evaluation_audits/{auditId} {
       allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.status == 'PENDING';
+      allow create: if isAdmin() ||
+        (isSignedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.status == 'PENDING');
       allow update, delete: if isAdmin();
     }
 
@@ -110,6 +451,41 @@ service cloud.firestore {
 
     match /ai_placement_logs/{docId} {
       allow read, write: if isAdmin();
+    }
+
+    // Notifications (OneSignal campaigns & in-app learner notifications)
+    match /notification_campaigns/{campaignId} {
+      allow read, delete: if isAdmin();
+      allow create: if isAdmin() && isValidNotificationCampaign(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidNotificationCampaign(request.resource.data) &&
+        (!('id' in resource.data) || resource.data.id == null ||
+          request.resource.data.get('id', null) == resource.data.id) &&
+        (!('createdAt' in resource.data) || resource.data.createdAt == null ||
+          request.resource.data.get('createdAt', null) == resource.data.createdAt);
+    }
+
+    match /user_notifications/{notifId} {
+      allow read: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.audienceType == 'ALL' ||
+          (resource.data.recipientUserIds is list &&
+            request.auth.uid in resource.data.recipientUserIds)
+        )
+      );
+      allow create: if isAdmin() && isValidUserNotification(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidUserNotification(request.resource.data) &&
+        (!('id' in resource.data) || resource.data.id == null ||
+          request.resource.data.get('id', null) == resource.data.id) &&
+        (!('createdAt' in resource.data) || resource.data.createdAt == null ||
+          request.resource.data.get('createdAt', null) == resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    // Explicit default deny for any unmatched collection
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

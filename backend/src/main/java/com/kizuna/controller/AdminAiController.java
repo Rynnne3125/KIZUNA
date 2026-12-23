@@ -6,6 +6,7 @@ import com.kizuna.dto.request.AiConfigUpdateRequest;
 import com.kizuna.dto.request.AiSandboxRequest;
 import com.kizuna.model.AiAuditEntry;
 import com.kizuna.model.AiRuntimeConfig;
+import com.kizuna.repository.SystemSettingsRepository;
 import com.kizuna.security.UserPrincipal;
 import com.kizuna.service.AiGovernanceService;
 import jakarta.validation.Valid;
@@ -24,9 +25,12 @@ import java.util.Map;
 public class AdminAiController {
 
     private final AiGovernanceService aiGovernanceService;
+    private final SystemSettingsRepository systemSettingsRepository;
 
-    public AdminAiController(AiGovernanceService aiGovernanceService) {
+    public AdminAiController(AiGovernanceService aiGovernanceService,
+                             SystemSettingsRepository systemSettingsRepository) {
         this.aiGovernanceService = aiGovernanceService;
+        this.systemSettingsRepository = systemSettingsRepository;
     }
 
     // 1. AI Sandbox & Prompt Studio (Whitelist-controlled evaluation)
@@ -81,6 +85,9 @@ public class AdminAiController {
             @Valid @RequestBody AiConfigUpdateRequest request) {
         String adminUser = principal != null ? principal.getUsername() : "admin";
         AiRuntimeConfig updated = aiGovernanceService.updateAiConfig(request, adminUser);
+        if (request.getSenseiEnabled() != null && systemSettingsRepository != null) {
+            systemSettingsRepository.syncAiSenseiEnabled(updated.isSenseiEnabled(), adminUser);
+        }
         return ResponseEntity.ok(ApiResponse.success("Cập nhật cấu hình AI thành công", updated));
     }
 

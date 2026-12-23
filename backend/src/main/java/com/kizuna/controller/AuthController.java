@@ -2,8 +2,10 @@ package com.kizuna.controller;
 
 import com.kizuna.common.ApiResponse;
 import com.kizuna.dto.request.LoginRequest;
+import com.kizuna.dto.request.RegisterRequest;
 import com.kizuna.dto.response.LoginResponse;
 import com.kizuna.dto.response.UserResponse;
+import com.kizuna.repository.SystemSettingsRepository;
 import com.kizuna.security.UserPrincipal;
 import com.kizuna.service.UserService;
 import jakarta.validation.Valid;
@@ -12,19 +14,48 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Authentication endpoints for username/email login, Firebase ID token exchange, and JWT profile lookup.
+ * Authentication endpoints for username/email login, registration, email existence check, Firebase ID token exchange, and JWT profile lookup.
  */
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
 
     private final UserService userService;
+    private final SystemSettingsRepository systemSettingsRepository;
 
-    public AuthController(UserService userService) {
+    public AuthController(UserService userService, SystemSettingsRepository systemSettingsRepository) {
         this.userService = userService;
+        this.systemSettingsRepository = systemSettingsRepository;
+    }
+
+    /**
+     * Check whether an email is already registered and whether new registrations are currently enabled.
+     */
+    @GetMapping("/check-email")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> checkEmail(@RequestParam String email) {
+        String clean = email == null ? "" : email.trim().toLowerCase();
+        boolean exists = userService.isEmailRegistered(clean);
+        boolean allowNewRegistrations = systemSettingsRepository == null
+                || systemSettingsRepository.getSettings().isAllowNewRegistrations();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("email", clean);
+        result.put("exists", exists);
+        result.put("allowNewRegistrations", allowNewRegistrations);
+        return ResponseEntity.ok(ApiResponse.success("Email check completed", result));
+    }
+
+    /**
+     * Register a new standard learner account (ROLE_USER) with full-name, email uniqueness, and password checks.
+     */
+    @PostMapping("/register")
+    public ResponseEntity<ApiResponse<LoginResponse>> register(@Valid @RequestBody RegisterRequest registerRequest) {
+        LoginResponse response = userService.register(registerRequest);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Đăng ký tài khoản thành công", response));
     }
 
     /**

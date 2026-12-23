@@ -1,5 +1,9 @@
-// KIZUNA Progressive Web App (PWA) Service Worker - Offline Ready v5
-const CACHE_NAME = 'kizuna-pwa-v5';
+// KIZUNA Progressive Web App (PWA) Service Worker - Offline Ready v6
+const CACHE_NAME = 'kizuna-pwa-v6';
+const IS_LOCAL_DEV =
+  self.location.hostname === 'localhost' ||
+  self.location.hostname === '127.0.0.1' ||
+  self.location.hostname === '::1';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -7,9 +11,11 @@ const PRECACHE_URLS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).catch(() => {})
-  );
+  if (!IS_LOCAL_DEV) {
+    event.waitUntil(
+      caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).catch(() => {})
+    );
+  }
   self.skipWaiting();
 });
 
@@ -18,7 +24,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME) {
+          if (IS_LOCAL_DEV || key !== CACHE_NAME) {
             return caches.delete(key);
           }
         })
@@ -28,15 +34,21 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  if (IS_LOCAL_DEV) return;
+
   const { request } = event;
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Bỏ qua các kết nối WebChannel / API của Firestore, Chrome Extension, và Probe kiểm tra mạng thực tế
+  // Bỏ qua API backend, Vite dev modules, Firestore/Firebase Auth, Chrome Extension và probe kiểm tra mạng
   if (
     url.protocol.startsWith('chrome-extension') ||
     url.hostname.includes('firestore.googleapis.com') ||
     url.hostname.includes('identitytoolkit.googleapis.com') ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/node_modules/') ||
     url.searchParams.has('_t') ||
     url.searchParams.has('_probe')
   ) {

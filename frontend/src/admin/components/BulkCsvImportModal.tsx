@@ -5,7 +5,7 @@ import { Badge } from '@/admin/components/ui/badge';
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/admin/components/ui/table';
 import { X, Upload, Download, FileSpreadsheet, CheckCircle2, AlertCircle } from 'lucide-react';
 
-export type BulkCsvKind = 'vocabulary' | 'kanji';
+export type BulkCsvKind = 'vocabulary' | 'kanji' | 'grammar';
 
 interface BulkCsvImportModalProps {
   isOpen: boolean;
@@ -87,6 +87,18 @@ export function exportItemsToCsv(kind: BulkCsvKind, items: any[]) {
       v.exampleSentenceJp || '',
       v.exampleSentenceVi || ''
     ]);
+  } else if (kind === 'grammar') {
+    headers = ['pattern', 'titleVi', 'explanation', 'nuanceReason', 'masterExampleJp', 'masterExampleVi', 'level', 'milestoneId'];
+    rows = items.map(g => [
+      g.pattern || g.title || '',
+      g.titleVi || g.meaning || '',
+      g.explanation || '',
+      g.nuanceReason || '',
+      g.masterExampleJp || '',
+      g.masterExampleVi || '',
+      g.level || g.jlptLevel || 'N5',
+      g.milestoneId || g.milestone_id || ''
+    ]);
   } else {
     headers = ['kanji', 'sinoVietnamese', 'vietnameseMeaning', 'onyomi', 'kunyomi', 'strokeCount', 'radicals', 'level', 'milestoneId', 'mnemonicStory'];
     rows = items.map(k => [
@@ -123,6 +135,11 @@ const KANJI_TEMPLATE_CSV = `kanji,sinoVietnamese,vietnameseMeaning,onyomi,kunyom
 本,BẢN,"Sách, gốc rễ",ホン,もと,5,木,N5,ms_minna_b01,Cây (木) có gạch dưới chỉ phần gốc rễ.
 人,NHÂN,Người,"ジン, ニン",ひと,2,人,N5,ms_minna_b01,Hai chân bước đi tựa vào nhau thành chữ Nhân.`;
 
+const GRAMMAR_TEMPLATE_CSV = `pattern,titleVi,explanation,nuanceReason,masterExampleJp,masterExampleVi,level,milestoneId
+〜は〜です,A là B (Khẳng định lịch sự),Dùng để giới thiệu tên tuổi nghề nghiệp hoặc khẳng định danh từ A là B.,Sắc thái lịch sự cơ bản dùng trong giao tiếp hằng ngày.,私はベトナム人です。,Tôi là người Việt Nam.,N5,ms_minna_b01
+〜てもいいです,Được phép làm V,Diễn tả sự cho phép hoặc xin phép lịch sự thực hiện hành động V.,Lịch sự và tự nhiên khi xin phép người lạ hoặc cấp trên.,ここで写真を撮ってもいいですか。,Tôi chụp ảnh ở đây có được không?,N5,ms_minna_b15
+〜ことにする,Quyết định làm V,Diễn tả quyết định xuất phát từ ý chí chủ động của bản thân người nói.,Nhấn mạnh quyết tâm cá nhân thay vì quy định bên ngoài.,毎日日本語を勉強することにしました。,Tôi đã quyết định mỗi ngày đều học tiếng Nhật.,N4,ms_minna_b36`;
+
 export const BulkCsvImportModal: React.FC<BulkCsvImportModalProps> = ({
   isOpen,
   kind,
@@ -139,14 +156,21 @@ export const BulkCsvImportModal: React.FC<BulkCsvImportModalProps> = ({
   if (!isOpen) return null;
 
   const isVocab = kind === 'vocabulary';
+  const isGrammar = kind === 'grammar';
+  const kindLabelVi = isVocab ? 'Từ Vựng' : isGrammar ? 'Ngữ Pháp' : 'Chữ Hán (Kanji)';
+  const templateCsv = isVocab ? VOCAB_TEMPLATE_CSV : isGrammar ? GRAMMAR_TEMPLATE_CSV : KANJI_TEMPLATE_CSV;
+  const templateFileName = isVocab
+    ? 'kizuna-template-vocabulary.csv'
+    : isGrammar
+    ? 'kizuna-template-grammar.csv'
+    : 'kizuna-template-kanji.csv';
 
   const handleDownloadTemplate = () => {
-    const content = isVocab ? VOCAB_TEMPLATE_CSV : KANJI_TEMPLATE_CSV;
-    const blob = new Blob(['\uFEFF' + content], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF' + templateCsv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = isVocab ? 'kizuna-template-vocabulary.csv' : 'kizuna-template-kanji.csv';
+    a.download = templateFileName;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -173,6 +197,8 @@ export const BulkCsvImportModal: React.FC<BulkCsvImportModalProps> = ({
   const validRows = parsedRows.filter(r =>
     isVocab
       ? Boolean((r.term || r.kanji || '').trim() && (r.vietnameseMeaning || r.meaning || '').trim())
+      : isGrammar
+      ? Boolean((r.pattern || r.title || '').trim() && (r.titleVi || r.meaning || '').trim())
       : Boolean((r.kanji || '').trim() && (r.vietnameseMeaning || r.meaning || '').trim())
   );
 
@@ -186,9 +212,11 @@ export const BulkCsvImportModal: React.FC<BulkCsvImportModalProps> = ({
     try {
       const saved = isVocab
         ? await adminService.bulkImportVocabulary(validRows)
+        : isGrammar
+        ? await adminService.bulkImportGrammar(validRows)
         : await adminService.bulkImportKanji(validRows);
       onImported(kind, saved);
-      setSuccessMsg(`Đã nhập thành công ${saved.length} mục ${isVocab ? 'từ vựng' : 'chữ Hán (Kanji)'} vào hệ thống!`);
+      setSuccessMsg(`Đã nhập thành công ${saved.length} mục ${kindLabelVi.toLowerCase()} vào hệ thống!`);
       setTimeout(() => {
         setRawCsv('');
         setParsedRows([]);
@@ -213,7 +241,7 @@ export const BulkCsvImportModal: React.FC<BulkCsvImportModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">
-                Nhập Hàng Loạt {isVocab ? 'Từ Vựng' : 'Chữ Hán (Kanji)'} qua CSV
+                Nhập Hàng Loạt {kindLabelVi} qua CSV
               </h3>
               <p className="text-[11px] sm:text-xs text-slate-500 truncate">
                 Tải file mẫu UTF-8, điền danh sách bằng Excel/Google Sheets và tải lên 1 lần
@@ -251,7 +279,7 @@ export const BulkCsvImportModal: React.FC<BulkCsvImportModalProps> = ({
               </div>
               <Button type="button" variant="outline" onClick={handleDownloadTemplate} className="w-full h-10 rounded-xl cursor-pointer">
                 <Download className="w-4 h-4 mr-1.5 text-emerald-600" />
-                Tải mẫu {isVocab ? 'Vocabulary' : 'Kanji'}.csv
+                Tải mẫu {isVocab ? 'Vocabulary' : isGrammar ? 'Grammar' : 'Kanji'}.csv
               </Button>
             </div>
 
@@ -287,7 +315,7 @@ export const BulkCsvImportModal: React.FC<BulkCsvImportModalProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => handleParseText(isVocab ? VOCAB_TEMPLATE_CSV : KANJI_TEMPLATE_CSV)}
+                onClick={() => handleParseText(templateCsv)}
                 className="text-[11px] font-bold text-emerald-600 hover:underline cursor-pointer"
               >
                 Nạp thử dữ liệu mẫu (3 dòng)
@@ -297,7 +325,13 @@ export const BulkCsvImportModal: React.FC<BulkCsvImportModalProps> = ({
               rows={5}
               value={rawCsv}
               onChange={e => handleParseText(e.target.value)}
-              placeholder={isVocab ? 'term,reading,sinoVietnamese,vietnameseMeaning,wordType,level,milestoneId,...' : 'kanji,sinoVietnamese,vietnameseMeaning,onyomi,kunyomi,strokeCount,radicals,level,...'}
+              placeholder={
+                isVocab
+                  ? 'term,reading,sinoVietnamese,vietnameseMeaning,wordType,level,milestoneId,...'
+                  : isGrammar
+                  ? 'pattern,titleVi,explanation,nuanceReason,masterExampleJp,masterExampleVi,level,milestoneId'
+                  : 'kanji,sinoVietnamese,vietnameseMeaning,onyomi,kunyomi,strokeCount,radicals,level,...'
+              }
               className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono text-slate-800 dark:text-slate-100"
             />
           </div>
@@ -323,17 +357,21 @@ export const BulkCsvImportModal: React.FC<BulkCsvImportModalProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-baseline gap-1.5 min-w-0">
                         <span className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                          {isVocab ? r.term || r.kanji : r.kanji}
+                          {isVocab ? r.term || r.kanji : isGrammar ? r.pattern || r.title : r.kanji}
                         </span>
-                        <span className="text-[11px] text-slate-500 truncate">
-                          {isVocab ? r.reading || r.kana : r.sinoVietnamese || r.hanviet}
-                        </span>
+                        {!isGrammar && (
+                          <span className="text-[11px] text-slate-500 truncate">
+                            {isVocab ? r.reading || r.kana : r.sinoVietnamese || r.hanviet}
+                          </span>
+                        )}
                       </div>
                       <Badge variant="outline" className="text-[10px] shrink-0">
                         {(r.level || r.jlptLevel || 'N5').toUpperCase()}
                       </Badge>
                     </div>
-                    <div className="text-xs text-slate-700 dark:text-slate-300">{r.vietnameseMeaning || r.meaning}</div>
+                    <div className="text-xs text-slate-700 dark:text-slate-300">
+                      {isGrammar ? r.titleVi || r.meaning : r.vietnameseMeaning || r.meaning}
+                    </div>
                     {r.milestoneId && (
                       <div className="text-[10px] font-mono text-slate-400">Mốc: {r.milestoneId}</div>
                     )}
@@ -346,9 +384,9 @@ export const BulkCsvImportModal: React.FC<BulkCsvImportModalProps> = ({
                 <Table>
                   <TableHeader className="bg-slate-50 dark:bg-slate-800/60">
                     <TableRow>
-                      <TableHead className="text-xs">{isVocab ? 'Từ vựng' : 'Chữ Hán'}</TableHead>
-                      <TableHead className="text-xs">{isVocab ? 'Cách đọc' : 'Hán Việt'}</TableHead>
-                      <TableHead className="text-xs">Nghĩa Tiếng Việt</TableHead>
+                      <TableHead className="text-xs">{isVocab ? 'Từ vựng' : isGrammar ? 'Mẫu câu' : 'Chữ Hán'}</TableHead>
+                      <TableHead className="text-xs">{isVocab ? 'Cách đọc' : isGrammar ? 'Ý nghĩa ngắn' : 'Hán Việt'}</TableHead>
+                      <TableHead className="text-xs">{isGrammar ? 'Ví dụ mẫu (JP)' : 'Nghĩa Tiếng Việt'}</TableHead>
                       <TableHead className="text-xs">Cấp độ</TableHead>
                       <TableHead className="text-xs">Mốc</TableHead>
                     </TableRow>
@@ -356,9 +394,15 @@ export const BulkCsvImportModal: React.FC<BulkCsvImportModalProps> = ({
                   <TableBody>
                     {validRows.slice(0, 15).map((r, i) => (
                       <TableRow key={i}>
-                        <TableCell className="font-bold text-sm">{isVocab ? r.term || r.kanji : r.kanji}</TableCell>
-                        <TableCell className="text-xs">{isVocab ? r.reading || r.kana : r.sinoVietnamese || r.hanviet}</TableCell>
-                        <TableCell className="text-xs">{r.vietnameseMeaning || r.meaning}</TableCell>
+                        <TableCell className="font-bold text-sm">
+                          {isVocab ? r.term || r.kanji : isGrammar ? r.pattern || r.title : r.kanji}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {isVocab ? r.reading || r.kana : isGrammar ? r.titleVi || r.meaning : r.sinoVietnamese || r.hanviet}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {isGrammar ? r.masterExampleJp || r.explanation || '—' : r.vietnameseMeaning || r.meaning}
+                        </TableCell>
                         <TableCell>
                           <Badge variant="outline" className="text-[10px]">{(r.level || r.jlptLevel || 'N5').toUpperCase()}</Badge>
                         </TableCell>

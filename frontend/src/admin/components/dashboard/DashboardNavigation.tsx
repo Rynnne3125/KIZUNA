@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Users, Bot, LayoutDashboard, LogOut,
   TrendingUp, BookOpen, GraduationCap, FileText,
-  Layers, Map, BarChart3, Wrench, Menu, XCircle
+  Layers, Map, BarChart3, Wrench, Menu, XCircle, Bell
 } from 'lucide-react';
 
 export const ADMIN_MENU_ITEMS = [
@@ -11,6 +11,7 @@ export const ADMIN_MENU_ITEMS = [
   { id: 'analytics', icon: TrendingUp, label: 'Phân tích Học tập' },
   { id: 'reports', icon: BarChart3, label: 'Báo cáo & Thống kê' },
   { id: 'users', icon: Users, label: 'Người dùng' },
+  { id: 'notifications', icon: Bell, label: 'Thông báo Push' },
   { id: 'audits', icon: Bot, label: 'Giám sát AI' },
   { id: 'stages', icon: Map, label: 'Chặng học' },
   { id: 'milestones', icon: Layers, label: 'Cột mốc' },

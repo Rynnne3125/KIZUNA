@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { AdminUser, AdminRole, StudentDossierData } from '../types/adminTypes';
 import { adminService } from '../services/adminService';
+import { validateEmail, validateFullName } from '../../user/utils/authValidation';
 import { Badge } from '@/admin/components/ui/badge';
 import { Button } from '@/admin/components/ui/button';
 import { Input } from '@/admin/components/ui/input';
@@ -93,10 +94,21 @@ export const UserInspectorDrawer: React.FC<UserInspectorDrawerProps> = ({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const nameCheck = validateFullName(fullName);
+    if (!nameCheck.isValid) {
+      showMessage('error', nameCheck.error || 'Họ và tên không đúng định dạng.');
+      return;
+    }
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.isValid) {
+      showMessage('error', emailCheck.error || 'Địa chỉ email không đúng định dạng.');
+      return;
+    }
+
     setSaving(true);
     const nextStatus = isBanned ? 'BANNED' : 'ACTIVE';
     const updates: Partial<AdminUser> = {
-      fullName: fullName.trim(),
+      fullName: nameCheck.normalized || fullName.trim(),
       email: email.trim().toLowerCase(),
       role,
       level,

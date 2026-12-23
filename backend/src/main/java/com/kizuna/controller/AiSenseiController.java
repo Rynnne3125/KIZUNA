@@ -3,6 +3,7 @@ package com.kizuna.controller;
 import com.kizuna.common.ApiResponse;
 import com.kizuna.dto.request.AiAppealCreateRequest;
 import com.kizuna.dto.request.AiExamExplainRequest;
+import com.kizuna.dto.request.AiLessonChallengeRequest;
 import com.kizuna.dto.request.AiSenseiEvaluateRequest;
 import com.kizuna.dto.request.DailyQuestGenerateRequest;
 import com.kizuna.model.AiAuditEntry;
@@ -10,6 +11,7 @@ import com.kizuna.model.GrammarItem;
 import com.kizuna.model.VocabularyItem;
 import com.kizuna.repository.AiAuditRepository;
 import com.kizuna.repository.CurriculumRepository;
+import com.kizuna.repository.SystemSettingsRepository;
 import com.kizuna.security.UserPrincipal;
 import com.kizuna.service.AiDailyQuestService;
 import com.kizuna.service.AiRuntimeService;
@@ -30,15 +32,24 @@ public class AiSenseiController {
     private final AiDailyQuestService aiDailyQuestService;
     private final AiAuditRepository aiAuditRepository;
     private final CurriculumRepository curriculumRepository;
+    private final SystemSettingsRepository systemSettingsRepository;
 
     public AiSenseiController(AiRuntimeService aiRuntimeService,
                               AiDailyQuestService aiDailyQuestService,
                               AiAuditRepository aiAuditRepository,
-                              CurriculumRepository curriculumRepository) {
+                              CurriculumRepository curriculumRepository,
+                              SystemSettingsRepository systemSettingsRepository) {
         this.aiRuntimeService = aiRuntimeService;
         this.aiDailyQuestService = aiDailyQuestService;
         this.aiAuditRepository = aiAuditRepository;
         this.curriculumRepository = curriculumRepository;
+        this.systemSettingsRepository = systemSettingsRepository;
+    }
+
+    private boolean isAiSenseiActive() {
+        boolean sysEnabled = systemSettingsRepository == null || systemSettingsRepository.getSettings().isAiSenseiEnabled();
+        boolean runtimeEnabled = aiRuntimeService == null || aiRuntimeService.getConfig().isSenseiEnabled();
+        return sysEnabled && runtimeEnabled;
     }
 
     /**
@@ -61,6 +72,10 @@ public class AiSenseiController {
     @PostMapping("/sensei/evaluate")
     public ResponseEntity<ApiResponse<Map<String, Object>>> evaluateSentence(
             @Valid @RequestBody AiSenseiEvaluateRequest request) {
+        if (!isAiSenseiActive()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ApiResponse.error("Tính năng chấm viết câu AI Sensei Quest 4 hiện đang tạm tắt bởi Quản trị viên."));
+        }
 
         // Tự động bổ sung Whitelist từ kho giáo trình nếu client gửi lên thiếu
         if (request.getMilestoneId() != null && !request.getMilestoneId().isBlank()) {
@@ -105,12 +120,32 @@ public class AiSenseiController {
     }
 
     /**
+     * A.I. Challenge cho bài Từ vựng / Ngữ pháp: gửi nội dung bài học lên Gemini để tạo 8-20 câu trắc nghiệm
+     * theo độ khó (EASY / MEDIUM / HARD) và tùy chọn cho phép từ vựng ngoài trình độ.
+     */
+    @PostMapping("/lesson-challenge")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> generateLessonChallenge(
+            @Valid @RequestBody AiLessonChallengeRequest request) {
+        try {
+            Map<String, Object> challenge = aiRuntimeService.generateLessonChallenge(request);
+            return ResponseEntity.ok(ApiResponse.success("Đã tạo bộ câu hỏi A.I. Challenge thành công", challenge));
+        } catch (org.springframework.web.server.ResponseStatusException rse) {
+            return ResponseEntity.status(rse.getStatusCode())
+                    .body(ApiResponse.error(rse.getReason() != null ? rse.getReason() : "Không thể tạo A.I. Challenge lúc này"));
+        }
+    }
+
+    /**
      * Stage 3 (P2): Học viên gửi khiếu nại AI chấm sai -> Tạo bản ghi PENDING thực tế vào ai_evaluation_audits để Admin phúc khảo.
      */
     @PostMapping("/appeals")
     public ResponseEntity<ApiResponse<AiAuditEntry>> submitAppeal(
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody AiAppealCreateRequest request) {
+        if (!isAiSenseiActive()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ApiResponse.error("Tính năng khiếu nại AI Quest 4 hiện đang tạm tắt bởi Quản trị viên."));
+        }
 
         String userId = principal != null ? principal.getId()
                 : (request.getUserId() != null && !request.getUserId().isBlank() ? request.getUserId() : "anonymous");

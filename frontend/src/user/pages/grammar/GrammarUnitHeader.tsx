@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpDown, ChevronLeft, Shuffle } from 'lucide-react';
+import { ArrowUpDown, ChevronLeft, Shuffle, Sparkles } from 'lucide-react';
 import { GrammarBook, GrammarUnit } from '../../types/kizuna';
 import { StudyMode } from './grammarTypes';
 
@@ -12,6 +12,7 @@ interface GrammarUnitHeaderProps {
   onSelectListMode: () => void;
   onSelectFlipMode: () => void;
   onSelectQuizMode: () => void;
+  onOpenAiChallenge: () => void;
 }
 
 export const GrammarUnitHeader: React.FC<GrammarUnitHeaderProps> = ({
@@ -22,7 +23,8 @@ export const GrammarUnitHeader: React.FC<GrammarUnitHeaderProps> = ({
   onBackToUnits,
   onSelectListMode,
   onSelectFlipMode,
-  onSelectQuizMode
+  onSelectQuizMode,
+  onOpenAiChallenge
 }) => (
   <div className="grammar-unit-header-card" style={{
     background: '#ffffff',
@@ -151,6 +153,34 @@ export const GrammarUnitHeader: React.FC<GrammarUnitHeaderProps> = ({
           fontWeight: 900
         }}>2</span>
         <span>Luyện ghi nhớ</span>
+      </button>
+
+      {/* TAB CUỐI: A.I. CHALLENGE (Gemini sinh trắc nghiệm ngữ pháp theo độ khó & số câu) */}
+      <button
+        type="button"
+        onClick={onOpenAiChallenge}
+        disabled={itemCount === 0}
+        style={{
+          padding: '6px 14px',
+          borderRadius: 8,
+          fontSize: 13,
+          fontWeight: 800,
+          border: 'none',
+          cursor: itemCount === 0 ? 'not-allowed' : 'pointer',
+          opacity: itemCount === 0 ? 0.5 : 1,
+          background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+          color: '#ffffff',
+          borderBottom: '2px solid #4338ca',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 6,
+          boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)',
+          transition: 'all 0.15s ease'
+        }}
+      >
+        <Sparkles size={14} />
+        <span>A.I. Challenge</span>
       </button>
     </div>
   </div>

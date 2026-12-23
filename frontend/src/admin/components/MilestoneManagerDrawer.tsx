@@ -10,9 +10,10 @@ import { Input } from '@/admin/components/ui/input';
 import { Label } from '@/admin/components/ui/label';
 import {
   X, Layers, Sliders, BookOpen, ListChecks, Save, Trash2,
-  Plus, CheckCircle2, Eye, EyeOff, Zap, Award
+  Plus, CheckCircle2, Eye, EyeOff, Zap, Award, Play
 } from 'lucide-react';
 import { QuestExerciseEditor, getQuestExerciseSummary } from './QuestExerciseEditor';
+import { MilestoneGameplayDemoTab } from './MilestoneGameplayDemoTab';
 
 interface MilestoneManagerDrawerProps {
   isOpen: boolean;
@@ -42,7 +43,7 @@ export const MilestoneManagerDrawer: React.FC<MilestoneManagerDrawerProps> = ({
   onWhitelistVocabAdded
 }) => {
   const isEditing = Boolean(milestone);
-  const [activeTab, setActiveTab] = useState<'info' | 'gameplay' | 'whitelist' | 'quests'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'gameplay' | 'whitelist' | 'quests' | 'demo'>('info');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -446,6 +447,7 @@ export const MilestoneManagerDrawer: React.FC<MilestoneManagerDrawerProps> = ({
               { id: 'gameplay' as const, label: 'Gameplay', icon: Sliders },
               { id: 'whitelist' as const, label: 'Whitelist', icon: BookOpen },
               { id: 'quests' as const, label: '4 Quests', icon: ListChecks },
+              { id: 'demo' as const, label: 'Demo Gameplay', icon: Play },
             ].map(tab => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -1111,6 +1113,21 @@ export const MilestoneManagerDrawer: React.FC<MilestoneManagerDrawerProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {/* TAB 5: DEMO GAMEPLAY SANDBOX */}
+          {isEditing && milestone && activeTab === 'demo' && (
+            <MilestoneGameplayDemoTab
+              milestone={milestone}
+              xpReward={xpReward}
+              activePointsReward={activePointsReward}
+              prerequisiteMilestoneId={prerequisiteMilestoneId}
+              whitelist={whitelist}
+              quests={quests}
+              cachedVocab={cachedVocab}
+              cachedKanji={cachedKanji}
+              cachedGrammar={cachedGrammar}
+            />
           )}
 
         </div>

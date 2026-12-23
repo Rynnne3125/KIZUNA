@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Sparkles } from 'lucide-react';
 import { VocabularyBook, VocabularyUnit } from '../../types/kizuna';
 import { StudyMode } from './vocabTypes';
 
@@ -13,6 +13,7 @@ interface VocabUnitHeaderProps {
   onSelectFlipMode: () => void;
   onSelectQuizMode: () => void;
   onSelectTypingMode: () => void;
+  onOpenAiChallenge: () => void;
 }
 
 export const VocabUnitHeader: React.FC<VocabUnitHeaderProps> = ({
@@ -24,7 +25,8 @@ export const VocabUnitHeader: React.FC<VocabUnitHeaderProps> = ({
   onSelectListMode,
   onSelectFlipMode,
   onSelectQuizMode,
-  onSelectTypingMode
+  onSelectTypingMode,
+  onOpenAiChallenge
 }) => {
   return (
     <div className="vocab-unit-header-card" style={{
@@ -184,6 +186,34 @@ export const VocabUnitHeader: React.FC<VocabUnitHeaderProps> = ({
             fontWeight: 900
           }}>3</span>
           <span>Gõ ghi nhớ</span>
+        </button>
+
+        {/* TAB CUỐI: A.I. CHALLENGE (Gemini sinh trắc nghiệm theo độ khó & số câu) */}
+        <button
+          type="button"
+          onClick={onOpenAiChallenge}
+          disabled={wordCount === 0}
+          style={{
+            padding: '6px 14px',
+            borderRadius: 8,
+            fontSize: 13,
+            fontWeight: 800,
+            border: 'none',
+            cursor: wordCount === 0 ? 'not-allowed' : 'pointer',
+            opacity: wordCount === 0 ? 0.5 : 1,
+            background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+            color: '#ffffff',
+            borderBottom: '2px solid #4338ca',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)',
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <Sparkles size={14} />
+          <span>A.I. Challenge</span>
         </button>
       </div>
     </div>

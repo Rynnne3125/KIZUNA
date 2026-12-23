@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AdminRole, AdminUser } from '../types/adminTypes';
 import { adminService } from '../services/adminService';
+import { validateEmail, validateFullName } from '../../user/utils/authValidation';
 import { Button } from '@/admin/components/ui/button';
 import { Input } from '@/admin/components/ui/input';
 import { Label } from '@/admin/components/ui/label';
@@ -27,9 +28,11 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
 
   if (!isOpen) return null;
 
+  const fullNameCheck = validateFullName(fullName);
+
   const generateRandomPassword = () => {
     const randomPart = Math.random().toString(36).slice(2, 8);
-    setPassword(`Kz_${randomPart}9`);
+    setPassword(`Kz@${randomPart}9`);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -38,13 +41,31 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       setError('Vui lòng nhập đầy đủ họ tên, email và mật khẩu khởi tạo.');
       return;
     }
+
+    const nameCheck = validateFullName(fullName);
+    if (!nameCheck.isValid) {
+      setError(nameCheck.error || 'Họ và tên không đúng định dạng (không nhập email hay số điện thoại).');
+      return;
+    }
+
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.isValid) {
+      setError(emailCheck.error || 'Địa chỉ email không đúng định dạng.');
+      return;
+    }
+
+    if (password.trim().length < 6) {
+      setError('Mật khẩu khởi tạo cần có ít nhất 6 ký tự.');
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
       const created = await adminService.createUser({
-        fullName,
-        email,
-        password,
+        fullName: nameCheck.normalized || fullName.trim(),
+        email: email.trim().toLowerCase(),
+        password: password.trim(),
         role,
         level
       });
@@ -95,7 +116,11 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               onChange={e => setFullName(e.target.value)}
               placeholder="Ví dụ: Nguyễn Văn A"
               required
+              className={fullName.trim().length > 0 && !fullNameCheck.isValid ? 'border-rose-400 dark:border-rose-600' : ''}
             />
+            {fullName.trim().length > 0 && !fullNameCheck.isValid && (
+              <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">{fullNameCheck.error}</p>
+            )}
           </div>
 
           <div className="space-y-1.5">

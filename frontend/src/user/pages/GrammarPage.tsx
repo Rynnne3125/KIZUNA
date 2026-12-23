@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { GRAMMAR_PAGE_STYLES } from './grammar/grammarStyles';
 import { useGrammarStudy } from './grammar/useGrammarStudy';
 import { GrammarBookGrid, GrammarHeader, GrammarUnitGrid } from './grammar/GrammarSelectionViews';
@@ -6,8 +6,10 @@ import { GrammarUnitHeader } from './grammar/GrammarUnitHeader';
 import { GrammarListView } from './grammar/GrammarListView';
 import { GrammarFlipView } from './grammar/GrammarFlipView';
 import { GrammarQuizView } from './grammar/GrammarQuizView';
+import { AiLessonChallengeModal } from '../components/AiLessonChallengeModal';
 
 export const GrammarPage: React.FC = () => {
+  const [aiChallengeOpen, setAiChallengeOpen] = useState(false);
   const {
     selectedLevel,
     selectedBook,
@@ -69,6 +71,19 @@ export const GrammarPage: React.FC = () => {
     restartWrongOrSkippedQuiz
   } = useGrammarStudy();
 
+  const challengeItems = useMemo(
+    () =>
+      unitGrammarList.map(g => ({
+        term: g.pattern,
+        reading: g.structure || '',
+        meaning: g.titleVi,
+        exampleJp: g.masterExampleJp || g.examples?.[0]?.sentence || '',
+        exampleVi: g.masterExampleVi || g.examples?.[0]?.translation || '',
+        explanation: g.explanation || ''
+      })),
+    [unitGrammarList]
+  );
+
   return (
     <div className="kizuna-grammar-page" style={{
       maxWidth: 1040,
@@ -125,6 +140,7 @@ export const GrammarPage: React.FC = () => {
               setCurrentMode('quiz');
               restartAllQuiz();
             }}
+            onOpenAiChallenge={() => setAiChallengeOpen(true)}
           />
 
           {loadingUnit ? (
@@ -211,6 +227,17 @@ export const GrammarPage: React.FC = () => {
               )}
             </>
           )}
+
+          <AiLessonChallengeModal
+            isOpen={aiChallengeOpen}
+            kind="GRAMMAR"
+            level={selectedLevel}
+            bookName={selectedBook.bookName}
+            unitTitle={selectedUnit.unitTitle}
+            items={challengeItems}
+            onClose={() => setAiChallengeOpen(false)}
+            onSpeakJapanese={speakJapanese}
+          />
         </div>
       )}
     </div>

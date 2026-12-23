@@ -6,12 +6,15 @@ import com.kizuna.dto.request.MilestoneStatusRequest;
 import com.kizuna.model.*;
 import com.kizuna.repository.AdminActivityLogRepository;
 import com.kizuna.security.UserPrincipal;
+import com.kizuna.service.CatboxUploadService;
 import com.kizuna.service.CurriculumService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
@@ -22,11 +25,14 @@ public class AdminCurriculumController {
 
     private final CurriculumService curriculumService;
     private final AdminActivityLogRepository activityLogRepository;
+    private final CatboxUploadService catboxUploadService;
 
     public AdminCurriculumController(CurriculumService curriculumService,
-                                     AdminActivityLogRepository activityLogRepository) {
+                                     AdminActivityLogRepository activityLogRepository,
+                                     CatboxUploadService catboxUploadService) {
         this.curriculumService = curriculumService;
         this.activityLogRepository = activityLogRepository;
+        this.catboxUploadService = catboxUploadService;
     }
 
     private String actor(UserPrincipal principal) {
@@ -287,6 +293,18 @@ public class AdminCurriculumController {
                 .body(ApiResponse.success("Tạo mẫu ngữ pháp thành công", created));
     }
 
+    @PostMapping("/grammar/bulk")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> bulkImportGrammar(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestBody List<GrammarItem> items) {
+        List<GrammarItem> imported = curriculumService.bulkImportGrammar(items);
+        activityLogRepository.record(actor(principal), "GRAMMAR_BULK_IMPORT", "GRAMMAR", "bulk",
+                "Nhập hàng loạt " + imported.size() + " mẫu ngữ pháp qua CSV/JSON");
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Đã nhập hàng loạt " + imported.size() + " mẫu ngữ pháp",
+                        Map.of("importedCount", imported.size(), "items", imported)));
+    }
+
     @PutMapping("/grammar/{id}")
     public ResponseEntity<ApiResponse<GrammarItem>> updateGrammar(
             @AuthenticationPrincipal UserPrincipal principal,
@@ -312,6 +330,11 @@ public class AdminCurriculumController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách đề thi thành công (Admin)", curriculumService.getAllExams()));
     }
 
+    @GetMapping("/exams/{id}")
+    public ResponseEntity<ApiResponse<JlptExam>> getExamById(@PathVariable String id) {
+        return ResponseEntity.ok(ApiResponse.success("Lấy chi tiết đề thi thành công (Admin)", curriculumService.getExamById(id)));
+    }
+
     @PostMapping("/exams")
     public ResponseEntity<ApiResponse<JlptExam>> createExam(
             @AuthenticationPrincipal UserPrincipal principal,
@@ -330,6 +353,28 @@ public class AdminCurriculumController {
         JlptExam updated = curriculumService.updateExam(id, exam);
         activityLogRepository.record(actor(principal), "EXAM_UPDATE", "EXAM", id, "Cập nhật đề thi: " + updated.getLabel());
         return ResponseEntity.ok(ApiResponse.success("Cập nhật đề thi thành công", updated));
+    }
+
+    @PostMapping(value = "/exams/upload-audio", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> uploadExamAudioToCatbox(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestPart("file") MultipartFile file) {
+        try {
+            String url = catboxUploadService.uploadAudio(file);
+            String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "audio.mp3";
+            activityLogRepository.record(actor(principal), "EXAM_AUDIO_UPLOAD", "EXAM", fileName,
+                    "Tải file nghe đề thi: " + fileName);
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(ApiResponse.success("Tải file nghe âm thanh thành công", Map.of(
+                            "url", url,
+                            "fileName", fileName,
+                            "sizeBytes", file.getSize()
+                    )));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(ApiResponse.error(e.getMessage()));
+        }
     }
 
     @DeleteMapping("/exams/{id}")

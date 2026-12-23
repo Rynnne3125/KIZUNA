@@ -89,5 +89,60 @@ export const adminApiClient = {
       setBackendStatus('FALLBACK_FIRESTORE');
       return { ok: false, error: err?.message || 'NETWORK_UNAVAILABLE' };
     }
+  },
+
+  async uploadMultipart<T>(
+    path: string,
+    formData: FormData,
+    timeoutMs = 60000
+  ): Promise<{ ok: true; data: T; message?: string } | { ok: false; status?: number; error: string }> {
+    const jwt = authService.getBackendJwt();
+    if (!jwt) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Cần đăng nhập Admin có phiên Backend hợp lệ để tải file âm thanh lên.'
+      };
+    }
+
+    const url = `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${jwt}`
+        },
+        body: formData,
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+
+      if (!response.ok) {
+        let errMsg = `HTTP ${response.status}`;
+        try {
+          const errJson = await response.json();
+          errMsg = errJson?.message || errMsg;
+        } catch {}
+        return { ok: false, status: response.status, error: errMsg };
+      }
+
+      const envelope = (await response.json()) as ApiEnvelope<T>;
+      if (envelope && envelope.success !== false) {
+        setBackendStatus('CONNECTED');
+        return { ok: true, data: envelope.data, message: envelope.message };
+      }
+      return { ok: false, status: response.status, error: envelope?.message || 'UPLOAD_ERROR' };
+    } catch (err: any) {
+      const rawMsg = String(err?.message || '');
+      if (rawMsg.toLowerCase().includes('failed to fetch') || rawMsg.toLowerCase().includes('network')) {
+        return {
+          ok: false,
+          error: 'Không thể kết nối máy chủ Backend để tải file âm thanh. Hãy chắc chắn Backend đã được khởi động lại bản mới nhất (cổng 3000).'
+        };
+      }
+      return {
+        ok: false,
+        error: rawMsg || 'Không thể tải file âm thanh lên lúc này.'
+      };
+    }
   }
 };

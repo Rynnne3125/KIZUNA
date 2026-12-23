@@ -14,9 +14,8 @@ import { ExamPage } from './user/pages/ExamPage';
 import { ProfilePage } from './user/pages/ProfilePage';
 import { AdminDashboardPage } from './admin/pages/AdminDashboardPage';
 import { Smartphone, Download, CheckCircle2, Moon, Sun, Flame, X, Wrench, LogOut, RefreshCw, WifiOff } from 'lucide-react';
-import { db } from './config/firebase';
-import { doc, getDoc } from 'firebase/firestore';
 import { ApkDownloadModal } from './user/components/ApkDownloadModal';
+import { UserNotificationBell } from './user/components/UserNotificationBell';
 import { isNativeApp } from './user/utils/platform';
 import { useNetworkStatus } from './user/hooks/useNetworkStatus';
 import { useTheme } from './user/hooks/useTheme';
@@ -28,6 +27,7 @@ import type { Milestone } from './user/types/kizuna';
 import type { SrsRoundSummary } from './user/services/srsRoundHistory';
 import { dailyQuestService } from './user/services/dailyQuestService';
 import { soundService } from './user/services/soundService';
+import { fetchPublicSystemStatus } from './user/services/systemStatusService';
 
 const getTabFromPath = (): UserNavTab => {
   if (typeof window === 'undefined') return 'home';
@@ -102,40 +102,21 @@ export default function App() {
   }, []);
 
   const checkMaintenanceStatus = useCallback(async () => {
-    if (isOffline) return;
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-      const res = await fetch(`${apiBase}/api/v1/system/status`, { signal: AbortSignal.timeout(3000) });
-      if (res.ok) {
-        const json = await res.json();
-        const data = json?.data;
-        if (data && typeof data.maintenanceMode === 'boolean') {
-          setMaintenanceState(prev => ({
-            active: data.maintenanceMode,
-            message: data.maintenanceMessage || prev.message
-          }));
-          return;
-        }
-      }
+      const status = await fetchPublicSystemStatus();
+      setMaintenanceState(prev => ({
+        active: status.maintenanceMode,
+        message: status.maintenanceMessage || prev.message
+      }));
     } catch {}
-
-    try {
-      if (db) {
-        const snap = await getDoc(doc(db, 'system_config', 'settings'));
-        if (snap.exists()) {
-          const data = snap.data();
-          setMaintenanceState(prev => ({
-            active: Boolean(data?.maintenanceMode),
-            message: data?.maintenanceMessage || prev.message
-          }));
-          return;
-        }
-      }
-    } catch {}
-  }, [isOffline]);
+  }, []);
 
   useEffect(() => {
     void checkMaintenanceStatus();
+    window.addEventListener('kizuna_system_settings_updated', checkMaintenanceStatus);
+    return () => {
+      window.removeEventListener('kizuna_system_settings_updated', checkMaintenanceStatus);
+    };
   }, [user?.id, activeTab, checkMaintenanceStatus]);
 
   useEffect(() => {
@@ -301,12 +282,13 @@ export default function App() {
     handleTabChange('roadmap');
   }, [user?.id, handleTabChange]);
 
-  // Đồng bộ lịch sử ban đầu với URL
+  // Đồng bộ lịch sử ban đầu với URL (giữ nguyên query string như ?tab=...)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const initialTab = getTabFromPath();
       const targetPath = initialTab === 'home' ? '/' : `/${initialTab}`;
-      window.history.replaceState({ tab: initialTab }, '', targetPath);
+      const search = window.location.search || '';
+      window.history.replaceState({ tab: initialTab }, '', `${targetPath}${search}`);
     }
   }, []);
 
@@ -533,6 +515,9 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-3">
+            {/* Chuông thông báo cho học viên trên Topbar Desktop */}
+            <UserNotificationBell user={user} onNavigate={handleTabChange} />
+
             {/* Nút bật/tắt Giao diện Sáng/Tối ở Topbar Desktop */}
             <button
               type="button"

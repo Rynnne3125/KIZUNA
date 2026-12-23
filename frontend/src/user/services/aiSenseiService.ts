@@ -1,6 +1,7 @@
 import { db } from '../../config/firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { authService } from './authService';
+import { fetchPublicSystemStatus } from './systemStatusService';
 
 export interface AiExamExplainResult {
   questionId: string;
@@ -171,6 +172,11 @@ export const aiSenseiService = {
     whitelistVocabulary?: string[];
     whitelistGrammar?: string[];
   }): Promise<AiSenseiEvaluationResult> {
+    const sysStatus = await fetchPublicSystemStatus();
+    if (!sysStatus.aiSenseiEnabled) {
+      throw new Error('Tính năng chấm viết câu AI Sensei Quest 4 hiện đang tạm tắt bởi Quản trị viên.');
+    }
+
     const provider = params.provider ?? 'QWEN';
     const requestBody = { ...params, provider };
     const endpoint = `${API_BASE_URL}/api/v1/ai/sensei/evaluate`;
@@ -185,6 +191,10 @@ export const aiSenseiService = {
           body: JSON.stringify(requestBody),
           signal: AbortSignal.timeout(provider === 'QWEN' ? 80000 : 20000)
         });
+        if (res.status === 503) {
+          const errJson = await res.json().catch(() => null);
+          throw new Error(errJson?.message || 'Tính năng chấm viết câu AI Sensei Quest 4 hiện đang tạm tắt bởi Quản trị viên.');
+        }
         if (res.ok) {
           const envelope = await res.json();
           const data = envelope?.data;
@@ -206,7 +216,10 @@ export const aiSenseiService = {
             };
           }
         }
-      } catch {
+      } catch (err: any) {
+        if (err instanceof Error && err.message.includes('tạm tắt bởi Quản trị viên')) {
+          throw err;
+        }
         // Fallback to local Whitelist evaluator when backend is unreachable
       }
     }
@@ -217,7 +230,16 @@ export const aiSenseiService = {
   /**
    * Submit a learner grading appeal to both the Spring Boot audit queue and Firestore.
    */
-  async submitAppeal(payload: SubmitAiAppealPayload): Promise<{ ok: boolean; id: string }> {
+  async submitAppeal(payload: SubmitAiAppealPayload): Promise<{ ok: boolean; id: string; error?: string }> {
+    const sysStatus = await fetchPublicSystemStatus();
+    if (!sysStatus.aiSenseiEnabled) {
+      return {
+        ok: false,
+        id: '',
+        error: 'Tính năng khiếu nại AI Quest 4 hiện đang tạm tắt bởi Quản trị viên.'
+      };
+    }
+
     const currentUser = authService.getCurrentUser();
     const userId = currentUser?.id || 'anonymous';
     const username = currentUser?.username || currentUser?.fullName || currentUser?.email || 'hocvien';
@@ -247,6 +269,14 @@ export const aiSenseiService = {
         }),
         signal: AbortSignal.timeout(5000)
       });
+      if (res.status === 503) {
+        const errJson = await res.json().catch(() => null);
+        return {
+          ok: false,
+          id: '',
+          error: errJson?.message || 'Tính năng khiếu nại AI Quest 4 hiện đang tạm tắt bởi Quản trị viên.'
+        };
+      }
       if (res.ok) {
         const envelope = await res.json();
         if (envelope?.data?.id) {

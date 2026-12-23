@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { VOCAB_PAGE_CSS } from './vocab/vocabStyles';
 import { useVocabStudy } from './vocab/useVocabStudy';
 import { VocabPageHeader, VocabBookGrid, VocabUnitGrid } from './vocab/VocabSelectionViews';
@@ -7,8 +7,10 @@ import { VocabListView } from './vocab/VocabListView';
 import { VocabFlipView } from './vocab/VocabFlipView';
 import { VocabQuizView } from './vocab/VocabQuizView';
 import { VocabTypingView } from './vocab/VocabTypingView';
+import { AiLessonChallengeModal } from '../components/AiLessonChallengeModal';
 
 export const VocabPage: React.FC = () => {
+  const [aiChallengeOpen, setAiChallengeOpen] = useState(false);
   const {
     selectedLevel,
     selectedBook,
@@ -39,6 +41,18 @@ export const VocabPage: React.FC = () => {
     quiz,
     typing
   } = useVocabStudy();
+
+  const challengeItems = useMemo(
+    () =>
+      unitVocabList.map(v => ({
+        term: v.kanji || v.term,
+        reading: v.reading || v.hiragana || '',
+        meaning: v.vietnameseMeaning || v.meaning_vi || '',
+        exampleJp: v.exampleSentenceJp || '',
+        exampleVi: v.exampleSentenceVi || ''
+      })),
+    [unitVocabList]
+  );
 
   return (
     <div className="kizuna-vocab-page" style={{
@@ -100,6 +114,7 @@ export const VocabPage: React.FC = () => {
               setCurrentMode('typing');
               typing.initTypingMode();
             }}
+            onOpenAiChallenge={() => setAiChallengeOpen(true)}
           />
 
           {loadingUnit ? (
@@ -213,6 +228,17 @@ export const VocabPage: React.FC = () => {
               )}
             </>
           )}
+
+          <AiLessonChallengeModal
+            isOpen={aiChallengeOpen}
+            kind="VOCAB"
+            level={selectedLevel}
+            bookName={selectedBook.bookName}
+            unitTitle={selectedUnit.unitTitle}
+            items={challengeItems}
+            onClose={() => setAiChallengeOpen(false)}
+            onSpeakJapanese={speakJapanese}
+          />
         </div>
       )}
     </div>

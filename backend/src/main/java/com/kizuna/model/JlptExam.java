@@ -2,6 +2,9 @@ package com.kizuna.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
+import java.util.List;
+import java.util.Map;
+
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class JlptExam {
     private String id;
@@ -17,6 +20,8 @@ public class JlptExam {
     private int month = 7;
     private String audioUrl = "";
     private int explanationCount = 0;
+    private int questionSetCount = 0;
+    private List<Map<String, Object>> questionSets;
     private String updatedAt;
 
     public JlptExam() {}
@@ -68,6 +73,12 @@ public class JlptExam {
 
     public int getExplanationCount() { return explanationCount; }
     public void setExplanationCount(int explanationCount) { this.explanationCount = explanationCount; }
+
+    public int getQuestionSetCount() { return questionSetCount; }
+    public void setQuestionSetCount(int questionSetCount) { this.questionSetCount = questionSetCount; }
+
+    public List<Map<String, Object>> getQuestionSets() { return questionSets; }
+    public void setQuestionSets(List<Map<String, Object>> questionSets) { this.questionSets = questionSets; }
 
     public String getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(String updatedAt) { this.updatedAt = updatedAt; }

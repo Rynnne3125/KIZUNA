@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Crown, Lightbulb, MessageCircle, RotateCcw, Send, Target, Volume2 } from 'lucide-react';
 import { Milestone } from '../../../types/kizuna';
 import { aiSenseiService, AiSenseiEvaluationResult } from '../../../services/aiSenseiService';
+import { fetchPublicSystemStatus } from '../../../services/systemStatusService';
 import { DEFAULT_ROLEPLAY_DIALOGUES } from './questHelpers';
 import { RoleplayDialogue, SrsCardItem } from './questTypes';
 import { QuestRoleplaySenseiResult } from './QuestRoleplaySenseiResult';
@@ -48,18 +49,47 @@ export const QuestRoleplayMode: React.FC<QuestRoleplayModeProps> = ({
 
   const [evaluatingSensei, setEvaluatingSensei] = useState(false);
   const [senseiResult, setSenseiResult] = useState<AiSenseiEvaluationResult | null>(null);
+  const [senseiDisabledNotice, setSenseiDisabledNotice] = useState<string | null>(null);
+  const [aiSenseiEnabled, setAiSenseiEnabled] = useState(true);
   const [showAppealForm, setShowAppealForm] = useState(false);
   const [appealReason, setAppealReason] = useState('');
   const [submittingAppeal, setSubmittingAppeal] = useState(false);
   const [appealSubmittedId, setAppealSubmittedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const syncSenseiFlag = () => {
+      fetchPublicSystemStatus()
+        .then(status => {
+          if (active) {
+            setAiSenseiEnabled(status.aiSenseiEnabled);
+            if (status.aiSenseiEnabled) {
+              setSenseiDisabledNotice(null);
+            }
+          }
+        })
+        .catch(() => {});
+    };
+    syncSenseiFlag();
+    window.addEventListener('kizuna_system_settings_updated', syncSenseiFlag);
+    return () => {
+      active = false;
+      window.removeEventListener('kizuna_system_settings_updated', syncSenseiFlag);
+    };
+  }, []);
 
   const completedDialoguesCount = passedDialogueIndices.size;
   const currentDialogue = dialogues[dialogueIndex];
 
   const handleEvaluateDialogue = async () => {
     if (!learnerInput.trim() || !currentDialogue || evaluatingSensei) return;
+    if (!aiSenseiEnabled) {
+      setSenseiDisabledNotice('Tính năng chấm viết câu AI Sensei Quest 4 hiện đang tạm tắt bởi Quản trị viên.');
+      return;
+    }
     const input = learnerInput.trim();
     setPasteWarning(null);
+    setSenseiDisabledNotice(null);
     setEvaluatingSensei(true);
     setSenseiResult(null);
     setShowAppealForm(false);
@@ -98,6 +128,8 @@ export const QuestRoleplayMode: React.FC<QuestRoleplayModeProps> = ({
           void onAutoSaveQuest();
         }
       }
+    } catch (err: any) {
+      setSenseiDisabledNotice(err?.message || 'AI Sensei Quest 4 hiện đang tạm tắt bởi Quản trị viên.');
     } finally {
       setEvaluatingSensei(false);
     }
@@ -432,26 +464,48 @@ export const QuestRoleplayMode: React.FC<QuestRoleplayModeProps> = ({
                 />
               )}
 
+              {(!aiSenseiEnabled || senseiDisabledNotice) && (
+                <div
+                  style={{
+                    marginBottom: 14,
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    border: '1px solid #fcd34d',
+                    backgroundColor: '#fffbeb',
+                    color: '#92400e',
+                    fontSize: 12.5,
+                    fontWeight: 700
+                  }}
+                >
+                  {senseiDisabledNotice || 'Tính năng chấm viết câu & khiếu nại AI Sensei Quest 4 hiện đang tạm tắt bởi Quản trị viên.'}
+                </div>
+              )}
+
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
                 <button
                   onClick={handleEvaluateDialogue}
-                  disabled={!learnerInput.trim() || evaluatingSensei}
+                  disabled={!aiSenseiEnabled || !learnerInput.trim() || evaluatingSensei}
                   className="roadmap-btn-send"
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: 6,
                     padding: '10px 22px',
-                    backgroundColor: learnerInput.trim() && !evaluatingSensei ? '#0f172a' : '#94a3b8',
+                    backgroundColor: aiSenseiEnabled && learnerInput.trim() && !evaluatingSensei ? '#0f172a' : '#94a3b8',
                     color: '#ffffff',
                     borderRadius: 8,
                     fontWeight: 800,
                     fontSize: 13.5,
                     border: 'none',
-                    cursor: learnerInput.trim() && !evaluatingSensei ? 'pointer' : 'not-allowed'
+                    cursor: aiSenseiEnabled && learnerInput.trim() && !evaluatingSensei ? 'pointer' : 'not-allowed'
                   }}
                 >
-                  <Send size={14} /> {evaluatingSensei ? 'AI Sensei đang chấm...' : 'Gửi AI Sensei chấm điểm'}
+                  <Send size={14} />{' '}
+                  {!aiSenseiEnabled
+                    ? 'AI Sensei đang tạm tắt'
+                    : evaluatingSensei
+                    ? 'AI Sensei đang chấm...'
+                    : 'Gửi AI Sensei chấm điểm'}
                 </button>
 
                 {dialoguePassed && dialogueIndex < dialogues.length - 1 && (

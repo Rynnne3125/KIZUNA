@@ -159,8 +159,10 @@ public class AdminRoadmapFeaturesIntegrationTest {
                 .andExpect(jsonPath("$.data.maintenanceMode", is(true)))
                 .andExpect(jsonPath("$.data.maintenanceMessage", is("Đang nâng cấp dữ liệu N5-N1")));
 
-        // Reset maintenance mode to false
+        // Reset maintenance mode & registration flag back to default
         s.setMaintenanceMode(false);
+        s.setAllowNewRegistrations(true);
+        s.setAiSenseiEnabled(true);
         mockMvc.perform(put("/api/v1/admin/settings")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
