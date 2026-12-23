@@ -323,6 +323,10 @@ export function evaluateStreakExpiry(
   return { expired: false, nextStreak: currentStreak, daysDifference: diffDays };
 }
 
+export function isPlacementCompletedDoc(data: any): boolean {
+  return Boolean(data?.placementCompleted || data?.placementVerified || data?.placementDetails?.testedAt);
+}
+
 export const authService = {
   /**
    * Kiểm tra hạn chuỗi Streak khi mở app / đăng nhập (chỉ reset về 0 nếu bị đứt chuỗi và không đủ Khiên).
@@ -595,6 +599,7 @@ export const authService = {
       totalXp: 0,
       currentStreak: 0,
       level: 'Tân binh',
+      placementCompleted: false,
       avatarUrl: `https://api.dicebear.com/7.x/avataaars/svg?seed=${username}`
     };
 
@@ -613,6 +618,7 @@ export const authService = {
           totalXp: 0,
           currentStreak: 0,
           level: 'Tân binh',
+          placementCompleted: false,
           enabled: true,
           isDeleted: false,
           avatarUrl: newUser.avatarUrl,
@@ -725,6 +731,9 @@ export const authService = {
             weeklyXp: typeof matchedDoc.weeklyXp === 'number' ? matchedDoc.weeklyXp : 0,
             weeklyXpWeek: matchedDoc.weeklyXpWeek,
             level: matchedDoc.level || 'Tân binh',
+            placementVerified: matchedDoc.placementVerified,
+            placementCompleted: isPlacementCompletedDoc(matchedDoc),
+            placementScore: matchedDoc.placementScore,
             avatarUrl: matchedDoc.avatarUrl || (role === 'ROLE_ADMIN' ? 'https://api.dicebear.com/7.x/bottts/svg?seed=admin' : `https://api.dicebear.com/7.x/avataaars/svg?seed=${emailInput}`),
             lastActiveDate: matchedDoc.lastActiveDate,
             lastStudiedAt: matchedDoc.lastStudiedAt
@@ -923,6 +932,9 @@ export const authService = {
           weeklyXp: typeof matchedDoc.weeklyXp === 'number' ? matchedDoc.weeklyXp : (currentUser?.weeklyXp ?? 0),
           weeklyXpWeek: matchedDoc.weeklyXpWeek || currentUser?.weeklyXpWeek,
           level: matchedDoc.level || (currentUser?.level ?? 'Tân binh'),
+          placementVerified: matchedDoc.placementVerified ?? currentUser?.placementVerified,
+          placementCompleted: isPlacementCompletedDoc(matchedDoc) || Boolean(currentUser?.placementCompleted),
+          placementScore: matchedDoc.placementScore ?? currentUser?.placementScore,
           avatarUrl: matchedDoc.avatarUrl || (currentUser?.avatarUrl ?? (role === 'ROLE_ADMIN' ? 'https://api.dicebear.com/7.x/bottts/svg?seed=admin' : `https://api.dicebear.com/7.x/avataaars/svg?seed=${clean}`)),
           lastActiveDate: matchedDoc.lastActiveDate || currentUser?.lastActiveDate,
           lastStudiedAt: matchedDoc.lastStudiedAt || currentUser?.lastStudiedAt
@@ -1018,6 +1030,9 @@ export const authService = {
         weeklyXp: typeof matchedDoc.weeklyXp === 'number' ? matchedDoc.weeklyXp : 0,
         weeklyXpWeek: matchedDoc.weeklyXpWeek,
         level: matchedDoc.level || 'Tân binh',
+        placementVerified: matchedDoc.placementVerified,
+        placementCompleted: isPlacementCompletedDoc(matchedDoc),
+        placementScore: matchedDoc.placementScore,
         avatarUrl: matchedDoc.avatarUrl || photoURL,
         lastActiveDate: matchedDoc.lastActiveDate,
         lastStudiedAt: matchedDoc.lastStudiedAt
@@ -1055,6 +1070,7 @@ export const authService = {
         totalXp: 0,
         currentStreak: 0,
         level: 'Tân binh',
+        placementCompleted: false,
         avatarUrl: photoURL
       };
 
@@ -1070,6 +1086,7 @@ export const authService = {
             totalXp: 0,
             currentStreak: 0,
             level: 'Tân binh',
+            placementCompleted: false,
             enabled: true,
             isDeleted: false,
             avatarUrl: photoURL,

@@ -14,7 +14,7 @@ import { validateEmail, validatePassword } from '../utils/authValidation';
 import { useTheme } from '../hooks/useTheme';
 
 export interface LoginPageProps {
-  onLoginSuccess: (user: KizunaUser, justRegistered?: boolean) => void;
+  onLoginSuccess: (user: KizunaUser, justRegistered?: boolean, fromGoogle?: boolean) => void;
   onCancel?: () => void;
   isOffline?: boolean;
   onRecheckNetwork?: () => Promise<any>;
@@ -149,10 +149,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         const isAdmin = user.role === 'ROLE_ADMIN';
         setSuccessMsg(isAdmin 
           ? 'Đăng nhập Google thành công! Đang chuyển đến trang quản trị...'
-          : 'Đăng nhập Google thành công! Đang chuyển đến trang chủ...'
+          : user.placementCompleted
+            ? 'Đăng nhập Google thành công! Đang chuyển đến trang chủ...'
+            : 'Đăng nhập Google thành công! Đang mở bài trắc nghiệm xếp lớp...'
         );
         setTimeout(() => {
-          onLoginSuccess(user);
+          onLoginSuccess(user, false, true);
         }, 500);
       }
     }).catch(err => {
@@ -210,10 +212,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       const isAdmin = res.user.role === 'ROLE_ADMIN';
       setSuccessMsg(isAdmin 
         ? 'Đăng nhập Google thành công! Đang chuyển đến trang quản trị...'
-        : 'Đăng nhập Google thành công! Đang chuyển đến trang chủ...'
+        : res.user.placementCompleted
+          ? 'Đăng nhập Google thành công! Đang chuyển đến trang chủ...'
+          : 'Đăng nhập Google thành công! Đang mở bài trắc nghiệm xếp lớp...'
       );
       setTimeout(() => {
-        onLoginSuccess(res.user);
+        onLoginSuccess(res.user, false, true);
       }, 500);
     } catch (err: any) {
       setError(err.message || 'Đăng nhập bằng tài khoản Google thất bại.');

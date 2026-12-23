@@ -7,13 +7,13 @@ This guide explains how learners and administrators use KIZUNA on Web, PWA, and 
 ### Signing In & Onboarding
 1. Open the web app or Android application (`KIZUNA`). An active internet connection is required for initial sign-in.
 2. Sign in with email/password or Google Sign-In, or register a new account via email OTP verification.
-3. **Bài trắc nghiệm trình độ** opens full-screen after successful email registration. Learners can also start it from the dashboard or Roadmap and retake it from Roadmap.
-   - The survey asks about prior study, certificates, the most recent study period, weekly study time, and the learner’s goal. Beginners can choose the introductory roadmap and skip the diagnostic questions.
-   - The diagnostic has 8 questions per level from N5 through N1, including reading. Answering at least 6 out of 8 correctly unlocks the next tier's questions.
-   - Gemini checks each selection against the answer key. KIZUNA verifies the grades and unlocks every passed level. Gemini recommends a lesson from the last playable stage of the highest passed level. If you have yet to pass N5, your N5 score determines the starting stage. **Xem lộ trình học tập** opens the recommended lesson. If Gemini is unavailable or returns inconsistent grades, local scoring opens the last accessible stage.
+3. **Bài trắc nghiệm trình độ** opens as a centered full-screen screen right before the Home page when a learner registers a new account or signs in quickly with Google for the first time. It runs once per account and does not reappear after completion.
+   - The survey asks about prior study, certificates, the most recent study period, weekly study time, and the learner's goal. Beginners can choose the introductory roadmap and skip the diagnostic questions.
+   - The diagnostic has 8 questions per level from N5 through N1, including reading. Answering at least 6 out of 8 correctly unlocks the next tier's questions. After confirming an answer, the feedback panel counts down 5 seconds and automatically advances to the next question (learners can still click next immediately).
+   - After completion, the summary card opens the recommended stage directly via **Vào học chặng tương ứng** and unlocks every preceding stage as well so learners can review earlier lessons.
 
 ### Following the Learning Roadmap
-- Trong nhiệm vụ Đối thoại AI Sensei, menu cạnh nút gửi mặc định chọn Qwen. Nếu Ollama không trả được kết quả, backend thử Gemini rồi dùng bộ chấm dự phòng nếu Gemini cũng thất bại. Chọn Gemini để gọi thẳng Gemini. Để dùng Qwen, chạy Ollama cùng máy với backend, có model `qwen2.5:7b-instruct-q4_k_m` và đặt `KIZUNA_SENSEI_QWEN_ENABLED=true` khi khởi động backend. Bản build frontend cần `VITE_SENSEI_QWEN_ENABLED=true` để hiển thị menu.
+- Trong nhiệm vụ Đối thoại AI Sensei (Quest 4), giao diện chỉ hiển thị nhận xét sư phạm thân thiện từ **AI Sensei** và không phơi tên mô hình hay thuật ngữ kỹ thuật. Khi học viên gửi câu trả lời, backend mặc định ưu tiên chấm bằng Qwen (`qwen2.5:7b-instruct-q4_k_m`) nếu `KIZUNA_SENSEI_QWEN_ENABLED=true`; nếu máy chạy Qwen không phản hồi thì tự động chuyển sang Gemini API, sau đó mới dùng bộ chấm dự phòng.
 - Xếp lớp mở quyền truy cập mọi nhiệm vụ trong các cấp đã vượt qua và chặng được đề xuất. Tiến độ chỉ ghi nhận nhiệm vụ thực sự hoàn thành.
 - Trang chủ hiển thị số thẻ đã thuộc và cần ôn của lượt SRS gần nhất trên thiết bị. Tiến độ chặng đếm các mốc đã hoàn thành.
 - Open the **Roadmap** tab to browse stages from JLPT N5 to N3.

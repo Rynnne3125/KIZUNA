@@ -317,7 +317,9 @@ public class AiRuntimeService {
      */
     public Map<String, Object> evaluateSenseiSentence(AiSenseiEvaluateRequest req, String overrideSystemPrompt) {
         long started = System.nanoTime();
-        if (req.getProvider() == AiSenseiEvaluateRequest.Provider.QWEN && senseiQwenEnabled) {
+        boolean tryQwen = senseiQwenEnabled
+                && (req.getProvider() == null || req.getProvider() == AiSenseiEvaluateRequest.Provider.QWEN);
+        if (tryQwen) {
             Map<String, Object> result = trySenseiProvider(req, overrideSystemPrompt, true, started);
             if (result != null) return result;
         }

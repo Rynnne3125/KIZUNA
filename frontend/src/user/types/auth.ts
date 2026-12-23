@@ -17,6 +17,7 @@ export interface User {
   weeklyXpWeek?: string;
   level?: string;
   placementVerified?: boolean;
+  placementCompleted?: boolean;
   placementScore?: number;
   lastActiveDate?: string;
   lastStudiedAt?: string;
