@@ -24,7 +24,7 @@ export interface AiSenseiEvaluationResult {
   pedagogicalFeedback: string;
   naturalExpressionSuggestion: string;
   model: string;
-  source: 'GEMINI_LIVE' | 'OLLAMA_QWEN' | 'WHITELIST_FALLBACK' | 'LOCAL_CLIENT';
+  source: 'GEMINI_LIVE' | 'WHITELIST_FALLBACK' | 'LOCAL_CLIENT';
   latencyMs: number;
 }
 
@@ -159,7 +159,6 @@ export const aiSenseiService = {
    * falling back to the deterministic local whitelist/particle evaluator when offline.
    */
   async evaluateSentence(params: {
-    provider?: 'GEMINI' | 'QWEN';
     milestoneId: string;
     milestoneTitle: string;
     dialogueTitle?: string;
@@ -171,17 +170,13 @@ export const aiSenseiService = {
     whitelistVocabulary?: string[];
     whitelistGrammar?: string[];
   }): Promise<AiSenseiEvaluationResult> {
-    const endpoint = `${API_BASE_URL}/api/v1/ai/sensei/evaluate`;
-    // The local development proxy can still reach Ollama when the machine has no Internet.
-    const localQwen = import.meta.env.DEV && params.provider === 'QWEN' && !API_BASE_URL &&
-      ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
-    if (typeof navigator !== 'undefined' && (navigator.onLine !== false || localQwen)) {
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
       try {
-        const res = await fetch(endpoint, {
+        const res = await fetch(`${API_BASE_URL}/api/v1/ai/sensei/evaluate`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
-          signal: AbortSignal.timeout(params.provider === 'QWEN' ? 80000 : 20000)
+          signal: AbortSignal.timeout(20000)
         });
         if (res.ok) {
           const envelope = await res.json();

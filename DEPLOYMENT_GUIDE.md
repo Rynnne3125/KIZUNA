@@ -134,38 +134,3 @@ Khi bạn đã sở hữu tên miền, chỉ cần:
    sudo apt install -y certbot python3-certbot-nginx
    sudo certbot --nginx -d kizuna.thanhphong.it
    ```
-## 7. Demo đối thoại Qwen qua Tailscale
-
-Luồng demo là web KIZUNA → backend Docker trên EC2 → Ollama trên laptop qua Tailscale. Cấu hình này chỉ áp dụng cho Đối thoại AI Sensei. Bài xếp lớp tiếp tục dùng Gemini.
-
-### Trên laptop
-
-Kết nối laptop vào tailnet và kiểm tra Ollama có model `qwen2.5:7b-instruct-q4_k_m` qua `http://127.0.0.1:11434/api/tags`. Mời người triển khai vào tailnet hoặc cấp quyền đăng ký riêng cho EC2. Giới hạn chính sách truy cập để chỉ EC2 kết nối tới laptop qua TCP 11434. Sau đó chạy trong PowerShell có quyền quản trị:
-
-```powershell
-tailscale serve --bg --tcp=11434 tcp://127.0.0.1:11434
-tailscale ip -4
-```
-
-Giữ laptop và Ollama chạy trong buổi demo. Tailscale Serve chia sẻ cổng trong tailnet nên giữ Ollama nghe trên loopback. [Tài liệu Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve)
-
-### Trên EC2
-
-Sau khi pull phiên bản có cấu hình Qwen, kết nối EC2 vào cùng tailnet và dùng `tailscale status` để kiểm tra laptop đang online. Trong thư mục có `docker-compose.yml`, thêm hai biến dưới đây vào file `.env` deploy hiện tại. Thay IP mẫu bằng kết quả `tailscale ip -4` trên laptop và giữ các biến hiện có, gồm `GEMINI_API_KEY`.
-
-```dotenv
-KIZUNA_SENSEI_QWEN_ENABLED=true
-KIZUNA_SENSEI_OLLAMA_BASE_URL=http://100.x.y.z:11434
-```
-
-```bash
-docker compose up -d --build backend frontend
-docker compose ps
-docker compose exec backend sh -lc 'curl -fsS --max-time 5 "$KIZUNA_SENSEI_OLLAMA_BASE_URL/api/tags"'
-```
-
-Lệnh cuối kiểm tra đường kết nối từ chính container backend. Nếu image thiếu `curl`, dùng công cụ HTTP có sẵn trong container hoặc kiểm tra bằng một lượt chấm thực tế. Kiểm tra cả chính sách truy cập Tailscale và đường mạng từ container nếu EC2 truy cập được Ollama còn container thì không.
-
-Trên web đã deploy, vào Đối thoại AI Sensei, để menu ở **Qwen** và gửi một câu. Nhãn **Qwen · Ollama** xác nhận model trên laptop chấm thành công. Khi Ollama lỗi, backend thử **Gemini Live API**, sau đó mới dùng bộ chấm dự phòng.
-
-Sau demo, tắt chuyển tiếp trên laptop bằng `tailscale serve --tcp=11434 off`. Khi muốn ẩn Qwen khỏi web, đặt `KIZUNA_SENSEI_QWEN_ENABLED=false` rồi build và cập nhật lại hai container.

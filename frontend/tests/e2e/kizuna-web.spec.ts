@@ -1,7 +1,4 @@
 import { test, expect, Page } from '@playwright/test';
-import { DIAGNOSTIC_QUESTION_SETS } from '../../src/user/data/placementQuestionBank';
-import { supplementalPlacementQuestions } from '../../src/user/data/placementSupplementalQuestions';
-import { MILESTONES_CATALOG, STAGES_CATALOG } from '../../src/user/data/roadmapCatalog';
 
 const LEARNER_USER = {
   id: 'e2e_learner_1',
@@ -55,57 +52,6 @@ async function stubBackendAndSession(page: Page, user: typeof LEARNER_USER | nul
 }
 
 test.describe('KIZUNA Web E2E Flows', () => {
-  test('placement opens the last accessible stage and its lessons', async ({ page }) => {
-    await stubBackendAndSession(page, LEARNER_USER);
-    await page.addInitScript(({ stages, milestones }) => {
-      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
-      Math.random = () => 0;
-      const exp = Date.now() + 600_000;
-      sessionStorage.setItem('kizuna_stages_cache', JSON.stringify({ data: stages, exp }));
-      sessionStorage.setItem('kizuna_milestones_cache_all', JSON.stringify({ data: milestones, exp }));
-    }, { stages: STAGES_CATALOG, milestones: MILESTONES_CATALOG });
-
-    await page.goto('/home');
-    await page.getByRole('button', { name: 'Làm bài test xếp lớp' }).click();
-    await expect(page.getByText('Khảo Sát Định Hướng Học Viên', { exact: false })).toBeVisible();
-    await page.getByRole('button', { name: 'Tiếp tục' }).click();
-    await page.getByRole('button', { name: 'Tiếp tục' }).click();
-    await page.getByLabel('Lần gần nhất bạn học tiếng Nhật là khi nào?').selectOption('currently');
-    await page.getByLabel('Bạn có thể học tiếng Nhật bao nhiêu giờ mỗi tuần?').selectOption('3_to_7h');
-    await page.getByRole('button', { name: 'Tiếp tục' }).click();
-    await page.getByRole('button', { name: /Chinh phục kỳ thi JLPT/ }).click();
-    await page.getByRole('button', { name: 'Bắt đầu bài trắc nghiệm' }).click();
-
-    const questions = (['N5', 'N4'] as const).flatMap(level => [
-      ...DIAGNOSTIC_QUESTION_SETS[0].questions.filter(question => question.level === level),
-      ...supplementalPlacementQuestions(level)
-    ]);
-    for (const [index, question] of questions.entries()) {
-      const option = question.options.find(opt => question.level === 'N5' ? opt.key === question.correctAnswer : opt.key !== question.correctAnswer)!;
-      await page.getByRole('button').filter({ has: page.getByText(option.text, { exact: true }) }).click();
-      await page.getByRole('button', { name: 'Kiểm tra đáp án' }).click();
-      const lastInLevel = questions[index + 1]?.level !== question.level;
-      await page.getByRole('button', { name: lastInLevel ? 'Hoàn thành chặng' : 'Câu tiếp theo' }).click();
-    }
-
-    await expect(page.getByText('Trình độ ước tính N5')).toBeVisible();
-    await page.getByRole('button', { name: 'Xem lộ trình học tập' }).click();
-    await expect(page.getByText('CHẶNG 5', { exact: true })).toBeVisible();
-    await expect(page.getByText('Đang học', { exact: true }).first()).toBeVisible();
-    await page.getByText('Vào học', { exact: true }).first().click();
-    await expect(page.getByRole('button', { name: 'Vào học ngay', exact: true })).toHaveCount(4);
-    await expect(page.getByText('Nhiệm vụ (0/4)', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Vào học ngay', exact: true }).nth(2).click();
-    await expect(page.getByText('Nhiệm vụ 3/4:', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Trở về chi tiết mốc' }).click();
-    await expect(page.getByText('Quay lại danh sách Mốc', { exact: false })).toBeVisible();
-    await page.getByText('Quay lại danh sách Mốc', { exact: false }).click();
-    await page.getByText('Quay lại danh sách Chặng', { exact: false }).click();
-    await expect(page.getByRole('button', { name: 'Làm lại bài test', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Trang chủ', exact: true }).first().click();
-    await expect(page.getByText('Xếp lớp JLPT', { exact: true })).toHaveCount(0);
-  });
-
   test('renders login screen, toggles dark mode, and validates empty submit', async ({ page }) => {
     await stubBackendAndSession(page, null);
     await page.goto('/');

@@ -131,8 +131,8 @@ Hệ thống tích hợp Google Gemini API phục vụ chẩn đoán năng lực
 ### 4.3. Phân Hệ AI Xếp Lớp & AI Sensei (AI Endpoints)
 | Method | Endpoint | Quyền hạn | Mô tả chức năng |
 | :---: | :--- | :---: | :--- |
-| `POST` | `/api/v1/placement/assessment` | Public/Auth | Gửi thống kê và `answers` gồm cấp, dạng câu, đề bài, lựa chọn, đáp án và giải thích. Khi đã qua một cấp, ứng dụng lọc bài ở chặng cuối của cấp cao nhất đã qua, xếp theo từ khóa trong các câu sai và gửi mục tiêu cùng ngữ pháp. Gemini trả `grades` theo thứ tự câu (1 đúng, 0 sai), mã mốc và độ tin cậy. Backend đối chiếu điểm và mã mốc trước khi trả kết quả. |
-| `POST` | `/api/v1/ai/sensei/evaluate` | Public/Auth | Chấm hội thoại Quest 4 theo whitelist của mốc. Trường `provider` nhận `GEMINI` (mặc định) hoặc `QWEN` khi backend bật Ollama. |
+| `POST` | `/api/v1/placement/assessment` | Public/Auth | Gửi điểm tổng hợp ẩn danh lên Gemini, nhận mốc xuất phát và độ tin cậy. |
+| `POST` | `/api/v1/ai/sensei/evaluate` | Public/Auth | Chấm câu tiếng Nhật viết tự do Quest 4 theo Whitelist của mốc (có fallback nội bộ). |
 | `POST` | `/api/v1/ai/appeals` | Public/Auth | Học viên gửi khiếu nại kết quả chấm AI (`PENDING` trong `ai_evaluation_audits`). |
 
 ### 4.4. Phân Hệ Quản Trị Giáo Trình & Sao Lưu (Admin Curriculum APIs)

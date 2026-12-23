@@ -15,7 +15,6 @@ import { assessPlacement, type PlacementAiAssessment, type PlacementCandidate, t
 import { comparePlacementVersions, placementStorage } from './placementStorage';
 import { STAGES_CATALOG, MILESTONES_CATALOG } from '../data/roadmapCatalog';
 import { shouldSkipFirestore, handleFirestoreError } from '../utils/firestoreGuard';
-import { supplementalPlacementQuestions } from '../data/placementSupplementalQuestions';
 
 export interface PlacementAssessmentResult {
   userId: string;
@@ -46,13 +45,6 @@ export interface PlacementAssessmentResult {
 }
 
 const OPTION_KEYS: ('A' | 'B' | 'C' | 'D')[] = ['A', 'B', 'C', 'D'];
-
-function withPlacementReadTimeout<T>(request: Promise<T>, timeoutMs = 5000): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Placement read timed out')), timeoutMs);
-    request.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
-  });
-}
 
 export function getPassedPlacementLevels(result: PlacementAssessmentResult): PlacementLevel[] {
   if (result.passedLevels) return result.passedLevels;
@@ -114,8 +106,6 @@ export function getRoadmapAccess(
     : null;
   const completed = new Set(completedMilestoneIds);
   const unlockedMilestoneIds = new Set<string>();
-  const placementUnlockedMilestoneIds = new Set<string>();
-  const recommendedStageId = placement && placement.answeredCount > 0 ? placementTarget?.stage.id : undefined;
   const orderedStages = [...stages].sort((left, right) =>
     JLPT_LEVELS.indexOf(left.jlptLevel ?? 'N5') - JLPT_LEVELS.indexOf(right.jlptLevel ?? 'N5') ||
     left.orderIndex - right.orderIndex || left.id.localeCompare(right.id));
@@ -135,9 +125,7 @@ export function getRoadmapAccess(
     items.sort((left, right) => left.orderIndex - right.orderIndex || left.id.localeCompare(right.id));
     const stageEntryUnlocked = level === previousLevel ? previousStageCompleted : level === 'N5';
     for (const [index, item] of items.entries()) {
-      const unlockedByPlacement = passedLevels.includes(level) || stage.id === recommendedStageId;
-      if (unlockedByPlacement) placementUnlockedMilestoneIds.add(item.id);
-      if (completed.has(item.id) || unlockedByPlacement || item.id === placementTarget?.milestone.id ||
+      if (completed.has(item.id) || passedLevels.includes(level) || item.id === placementTarget?.milestone.id ||
           (index === 0 ? stageEntryUnlocked : completed.has(items[index - 1].id))) {
         unlockedMilestoneIds.add(item.id);
         lastAccessibleStage = stage;
@@ -147,33 +135,26 @@ export function getRoadmapAccess(
     previousStageCompleted = items.length > 0 && items.every(item => completed.has(item.id));
   }
 
-  return { passedLevels, placementTarget, unlockedMilestoneIds, placementUnlockedMilestoneIds, lastAccessibleStage };
+  return { passedLevels, placementTarget, unlockedMilestoneIds, lastAccessibleStage };
 }
 
-function eligiblePlacementCandidates(stages: Stage[], milestones: Milestone[], level: PlacementLevel,
-  passed: boolean, levels: PlacementTierScore[], mistakes: DiagnosticQuestion[]): PlacementCandidate[] {
-  const groups = stages.filter(s => (s.jlptLevel ?? 'N5') === level && s.title?.trim())
-    .sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id))
-    .map(stage => milestones.filter(m => m.stageId === stage.id && m.isActive !== false &&
-      m.milestone_type !== 'BOSS_CHALLENGE' && m.title?.trim() && m.id.length <= 128)
-      .sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id))
-      .map(m => ({
-        id: m.id, level, stageTitle: stage.title.slice(0, 180), title: m.title.slice(0, 180),
-        goal: [m.canDoGoal || m.communicationContext, m.grammarSummary].filter(Boolean).join(' · ').slice(0, 200)
-      }))).filter(group => group.length);
-  if (!groups.length) return [];
-  // Review the final playable stage of the highest passed tier. For beginners use N5 evidence only.
-  const tier = levels.find(item => item.level === level);
-  const ratio = tier ? tier.correct / tier.total : 0;
-  const stageIndex = passed ? groups.length - 1 : Math.floor(ratio * groups.length);
-  const lessons = groups[stageIndex];
-  if (!tier || !tier.correct) return lessons.slice(0, 1);
-  const terms = new Set(mistakes.flatMap(q =>
-    [q.explanationVi, q.options.find(o => o.key === q.correctAnswer)?.text].join(' ')
-      .match(/[一-龯ぁ-んァ-ン]{2,}/gu) ?? []));
-  const relevance = (lesson: PlacementCandidate) => [...terms].filter(term =>
-    lesson.title.includes(term) || lesson.goal.includes(term)).length;
-  return lessons.sort((a, b) => relevance(b) - relevance(a)).slice(0, 20);
+function eligiblePlacementCandidates(stages: Stage[], milestones: Milestone[], maxLevel: PlacementLevel): PlacementCandidate[] {
+  const highest = JLPT_LEVELS.indexOf(maxLevel);
+  const stagesById = new Map(stages.map(stage => [stage.id, stage]));
+  return milestones.flatMap(milestone => {
+    const stage = stagesById.get(milestone.stageId);
+    const level = stage?.jlptLevel ?? 'N5';
+    const index = JLPT_LEVELS.indexOf(level);
+    if (!stage || index < 0 || index > highest || milestone.id.length > 128 ||
+        !stage.title.trim() || !milestone.title.trim()) return [];
+    return [{
+      id: milestone.id,
+      level,
+      stageTitle: stage.title.slice(0, 180),
+      title: milestone.title.slice(0, 180),
+      goal: (milestone.canDoGoal || milestone.communicationContext || '').slice(0, 200)
+    }];
+  }).sort((left, right) => JLPT_LEVELS.indexOf(right.level) - JLPT_LEVELS.indexOf(left.level)).slice(0, 200);
 }
 
 /**
@@ -221,10 +202,10 @@ export const placementService = {
   async getPlacementCatalog(): Promise<{ stages: Stage[]; milestones: Milestone[] }> {
     if (db && navigator.onLine !== false && !shouldSkipFirestore()) {
       try {
-        const [stageSnapshot, milestoneSnapshot] = await withPlacementReadTimeout(Promise.all([
+        const [stageSnapshot, milestoneSnapshot] = await Promise.all([
           getDocsFromServer(collection(db, 'stages')),
           getDocsFromServer(collection(db, 'milestones'))
-        ]));
+        ]);
         const catalog = {
           stages: stageSnapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Stage),
           milestones: milestoneSnapshot.docs.map(item => ({ ...item.data(), id: item.id }) as Milestone)
@@ -267,14 +248,13 @@ export const placementService = {
    * Lấy câu hỏi theo tầng độ khó từ Bộ đề được chọn (1 trong 10 bộ) + đảo vị trí đáp án
    */
   getQuestionsForLevel(level: PlacementLevel, setId?: number): DiagnosticQuestion[] {
-    const extraQuestions = supplementalPlacementQuestions(level);
     if (level === 'N2' || level === 'N1') {
-      return [...ADVANCED_PLACEMENT_QUESTIONS.filter(q => q.level === level), ...extraQuestions].map(shuffleQuestionOptions);
+      return ADVANCED_PLACEMENT_QUESTIONS.filter(q => q.level === level).map(shuffleQuestionOptions);
     }
     const targetSetId = setId || this.pickRandomSetId();
     const foundSet = DIAGNOSTIC_QUESTION_SETS.find(s => s.setId === targetSetId) || DIAGNOSTIC_QUESTION_SETS[0];
     const levelQuestions = foundSet.questions.filter(q => q.level === level);
-    return [...levelQuestions, ...extraQuestions].map(shuffleQuestionOptions);
+    return levelQuestions.map(q => shuffleQuestionOptions(q));
   },
 
   /**
@@ -326,22 +306,9 @@ export const placementService = {
     const assignedLevel = passedLevels[passedLevels.length - 1] ?? 'Tân binh';
     const maxLevel = assignedLevel === 'Tân binh' ? 'N5' : assignedLevel;
     const { stages, milestones } = await this.getPlacementCatalog();
-    const candidates = eligiblePlacementCandidates(stages, milestones, maxLevel, passedLevels.length > 0,
-      levels, testedQuestions.filter(q => userAnswers[q.id] !== q.correctAnswer));
-    if (!candidates.length) throw new Error(`Cần tải lộ trình ${maxLevel} có bài học đang hoạt động.`);
-    const answers = testedQuestions.map(q => ({
-      level: q.level, category: q.category, selected: userAnswers[q.id], expected: q.correctAnswer,
-      question: [q.question, q.contextJp].filter(Boolean).join('\n').slice(0, 500),
-      selectedText: q.options.find(o => o.key === userAnswers[q.id])?.text.slice(0, 180),
-      expectedText: q.options.find(o => o.key === q.correctAnswer)?.text.slice(0, 180),
-      explanation: q.explanationVi.slice(0, 320)
-    }));
-    const aiAssessment = await assessPlacement(levels, candidates,
-      answers.every(a => a.selected) ? answers : undefined);
-    const gradedCount = aiAssessment?.grades
-      ? [...aiAssessment.grades].filter(mark => mark === '1').length
-      : correctCount;
-    const selected = candidates.find(candidate => candidate.id === aiAssessment?.milestoneId) ?? candidates[0];
+    const candidates = eligiblePlacementCandidates(stages, milestones, maxLevel);
+    const aiAssessment = await assessPlacement(levels, candidates);
+    const selected = candidates.find(candidate => candidate.id === aiAssessment?.milestoneId);
     const roadmapLevel = selected?.level ?? maxLevel;
     const target = getPlacementTarget(stages, milestones, roadmapLevel, undefined, selected?.id);
     if (!target) throw new Error(`Chưa có chặng và mốc học cho cấp ${roadmapLevel} trong dữ liệu lộ trình.`);
@@ -369,8 +336,8 @@ export const placementService = {
       score,
       maxScore,
       percentage,
-      correctCount: gradedCount,
-      wrongCount: testedQuestions.length - gradedCount,
+      correctCount,
+      wrongCount: testedQuestions.length - correctCount,
       answeredCount: testedQuestions.length,
       unlockedRegionIds,
       testedAt,
@@ -423,24 +390,21 @@ export const placementService = {
     const pending = await placementStorage.readPending(userId).catch(() => undefined);
     if (pending) return pending;
 
-    let cached: PlacementAssessmentResult | null = null;
-    try {
-      const raw = localStorage.getItem(`kizuna_placement_${userId}`);
-      cached = raw ? JSON.parse(raw) as PlacementAssessmentResult : null;
-    } catch {}
-
     if (db && navigator.onLine !== false) {
       try {
-        const snap = await withPlacementReadTimeout(getDocFromServer(doc(db, 'users', userId)));
-        const remote = (snap.data()?.placementDetails as PlacementAssessmentResult | undefined) ?? null;
-        if (!remote) return cached;
-        return cached && comparePlacementVersions(cached, remote) > 0 ? cached : remote;
+        const snap = await getDocFromServer(doc(db, 'users', userId));
+        return (snap.data()?.placementDetails as PlacementAssessmentResult | undefined) ?? null;
       } catch {
         // Fall back to the latest result already available on this device.
       }
     }
 
-    return cached;
+    try {
+      const cached = localStorage.getItem(`kizuna_placement_${userId}`);
+      return cached ? JSON.parse(cached) as PlacementAssessmentResult : null;
+    } catch {
+      return null;
+    }
   }
 };
 

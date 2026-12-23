@@ -14,7 +14,7 @@ import { validateEmail, validatePassword } from '../utils/authValidation';
 import { useTheme } from '../hooks/useTheme';
 
 export interface LoginPageProps {
-  onLoginSuccess: (user: KizunaUser, justRegistered?: boolean) => void;
+  onLoginSuccess: (user: KizunaUser) => void;
   onCancel?: () => void;
   isOffline?: boolean;
   onRecheckNetwork?: () => Promise<any>;
@@ -316,7 +316,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         role: 'ROLE_USER'
       });
 
-      onLoginSuccess(res.user, true);
+      setSuccessMsg('Xác thực mã OTP thành công! Tài khoản của bạn đã được kích hoạt.');
+      setTimeout(() => {
+        onLoginSuccess(res.user);
+      }, 800);
     } catch (err: any) {
       setError(err.message || 'Lỗi tạo tài khoản. Vui lòng thử lại sau.');
       setLoading(false);

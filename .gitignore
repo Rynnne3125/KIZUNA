@@ -69,7 +69,6 @@ frontend/.openjlpt_cache/
 public/data/
 **/public/data/
 frontend/public/data/
-frontend/public/local-review-model/
 
 ### Environment Variables ###
 .env
