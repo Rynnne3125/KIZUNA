@@ -49,7 +49,7 @@ function getRankMeta(tierId?: string) {
   return { kanji: '初', titleJp: '入門・初心', accentColor: '#059669', bgTone: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
 }
 
-export const HomePage: React.FC<HomePageProps> = ({ user, onNavigate, onOpenAuth }) => {
+export const HomePage: React.FC<HomePageProps> = ({ user, onNavigate, onOpenAuth, onOpenPlacement }) => {
   // Tiến độ học tập thực tế từ Firestore
   const [userProgress, setUserProgress] = useState<UserProgressData | null>(null);
   const [roadmapProgress, setRoadmapProgress] = useState<UserRoadmapProgress | null>(null);
@@ -482,6 +482,19 @@ export const HomePage: React.FC<HomePageProps> = ({ user, onNavigate, onOpenAuth
           </div>
         )}
       </div>
+
+      {user && onOpenPlacement && (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900 dark:bg-slate-900 sm:p-6">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Xếp lớp JLPT</p>
+            <h2 className="mt-1 text-lg font-extrabold text-slate-900 dark:text-white">{user.placementVerified ? 'Kiểm tra lại trình độ' : 'Tìm điểm bắt đầu phù hợp'}</h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Làm bài trắc nghiệm thích ứng để mở khóa lộ trình theo kết quả.</p>
+          </div>
+          <button type="button" onClick={onOpenPlacement} className="flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white hover:bg-emerald-700">
+            <Sparkles size={16} /> {user.placementVerified ? 'Làm lại bài test' : 'Làm bài test xếp lớp'}
+          </button>
+        </section>
+      )}
 
       {/* =========================================================================
           1.5. NHIỆM VỤ NGÀY (Chỉ hiển thị khi đã tạo xong & còn thử thách chưa làm; xong cả 3 sẽ ẩn)

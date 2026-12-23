@@ -23,7 +23,7 @@ import { useTheme } from './user/hooks/useTheme';
 
 import { AiPlacementModal } from './user/components/placement/AiPlacementModal';
 import { progressService } from './user/services/progressService';
-import { placementService } from './user/services/placementService';
+import { placementService, type PlacementAssessmentResult } from './user/services/placementService';
 import { dailyQuestService } from './user/services/dailyQuestService';
 import { soundService } from './user/services/soundService';
 
@@ -63,6 +63,9 @@ export default function App() {
 
   // Trạng thái mở modal làm bài test thẩm định trình độ thích ứng
   const [isPlacementModalOpen, setIsPlacementModalOpen] = useState(false);
+  const [openPlacementDestination, setOpenPlacementDestination] = useState(false);
+  const [latestPlacement, setLatestPlacement] = useState<PlacementAssessmentResult | null>(null);
+  const handlePlacementDestinationOpened = useCallback(() => setOpenPlacementDestination(false), []);
 
   // Trạng thái kết nối mạng (Online / Weak / Offline) và hàng đợi đồng bộ Firestore
   const isOffline = network.status.isOffline;
@@ -555,7 +558,11 @@ export default function App() {
           {activeTab === 'vocab' && <VocabPage />}
           {activeTab === 'grammar' && <GrammarPage />}
           {activeTab === 'kanji' && <KanjiPage />}
-          {activeTab === 'roadmap' && <RoadmapPage />}
+          {activeTab === 'roadmap' && <RoadmapPage
+            onOpenPlacement={() => setIsPlacementModalOpen(true)}
+            placementDestination={openPlacementDestination && latestPlacement?.userId === user?.id ? latestPlacement : null}
+            onPlacementDestinationOpened={handlePlacementDestinationOpened}
+          />}
           {activeTab === 'library' && <LibraryPage />}
           {activeTab === 'exam' && <ExamPage />}
           {activeTab === 'profile' && (
@@ -593,22 +600,24 @@ export default function App() {
       )}
 
       {/* MODAL THẨM ĐỊNH TRÌNH ĐỘ ĐẦU VÀO CÙNG AI SENSEI */}
-      <AiPlacementModal
+      {isPlacementModalOpen && <AiPlacementModal
         isOpen={isPlacementModalOpen}
         onClose={() => setIsPlacementModalOpen(false)}
         user={user}
         onAssessmentComplete={(result) => {
-          if (user) {
-            setUser({
-              ...user,
+          setLatestPlacement(result);
+          setUser(current => current ? {
+              ...current,
               level: result.assignedLevel,
               placementVerified: result.answeredCount > 0,
               placementScore: result.percentage
-            });
-          }
+            } : current);
         }}
-        onNavigateToRoadmap={() => handleTabChange('roadmap')}
-      />
+        onNavigateToRoadmap={() => {
+          setOpenPlacementDestination(true);
+          handleTabChange('roadmap');
+        }}
+      />}
 
     </div>
   );

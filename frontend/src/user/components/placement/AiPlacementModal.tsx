@@ -606,7 +606,9 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                 </div>
                 <div>
                   <div className="text-xs text-indigo-700 font-bold uppercase">
-                    {assessmentResult.aiAssessment ? 'Gợi ý từ Gemini' : 'Điểm bắt đầu theo bài test'}
+                    {assessmentResult.aiAssessment?.grades ? 'Gemini đã chấm bài · Bài học đề xuất'
+                      : assessmentResult.aiAssessment ? 'Gợi ý từ Gemini'
+                      : assessmentResult.answeredCount ? 'Chấm theo đáp án trên máy · Gemini chưa phản hồi hợp lệ' : 'Điểm bắt đầu'}
                   </div>
                   <div className="text-sm font-extrabold text-indigo-950">
                     {formatPlacementStageTitle(getPlacementLearningLevel(assessmentResult), assessmentResult.recommendedStageTitle)}

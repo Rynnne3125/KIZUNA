@@ -7,10 +7,10 @@ This guide explains how learners and administrators use KIZUNA on Web, PWA, and 
 ### Signing In & Onboarding
 1. Open the web app or Android application (`KIZUNA`). An active internet connection is required for initial sign-in.
 2. Sign in with email/password or Google Sign-In, or register a new account via email OTP verification.
-3. On your first visit, open the **AI Placement Assessment** from the dashboard/roadmap if you already know some Japanese:
+3. Open **Làm bài test xếp lớp** on the dashboard or **Bắt đầu xếp lớp** in Roadmap. You can also retake the assessment from either page:
    - Complete the short orientation survey (study background, goal, weekly hours).
    - Answer the adaptive diagnostic quiz (N5 up to N1). Scoring at least 75% on a tier unlocks the next tier's questions.
-   - KIZUNA recommends an appropriate starting milestone. If you are offline or the AI service is busy, the local deterministic algorithm still unlocks your assessed level without blocking you.
+   - Gemini checks each selection against the answer key. KIZUNA verifies the grades and unlocks every passed level. Gemini recommends a lesson from the last playable stage of the highest passed level. If you have yet to pass N5, your N5 score determines the starting stage. **Xem lộ trình học tập** opens the recommended lesson. If Gemini is unavailable or returns inconsistent grades, local scoring opens the last accessible stage.
 
 ### Following the Learning Roadmap
 - Open the **Roadmap** tab to browse stages from JLPT N5 to N3.
