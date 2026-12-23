@@ -47,6 +47,13 @@ const isFirebaseAuthReady = Boolean(
   firebaseConfig.apiKey !== 'your_firebase_api_key_here'
 );
 
+function createUseGoogleAuthError(email: string): Error & { code: string; email: string } {
+  const err = new Error('Email này đã đăng nhập bằng Google. Vui lòng tiếp tục bằng Google.') as Error & { code: string; email: string };
+  err.code = 'USE_GOOGLE_AUTH';
+  err.email = email;
+  return err;
+}
+
 async function requestBackendJwtLogin(
   usernameOrEmail: string,
   password: string
@@ -59,8 +66,16 @@ async function requestBackendJwtLogin(
       body: JSON.stringify({ username: usernameOrEmail, password }),
       signal: AbortSignal.timeout(4000)
     });
-    if (!res.ok) return { token: null, firebaseCustomToken: null };
-    const payload = await res.json();
+    let payload: any = null;
+    try {
+      payload = await res.json();
+    } catch {}
+    if (!res.ok) {
+      if (payload?.message === 'USE_GOOGLE_AUTH') {
+        throw createUseGoogleAuthError(usernameOrEmail);
+      }
+      return { token: null, firebaseCustomToken: null };
+    }
     const jwt = payload?.data?.token;
     const customToken = typeof payload?.data?.firebaseCustomToken === 'string' ? payload.data.firebaseCustomToken : null;
     if (customToken && isFirebaseAuthReady && auth) {
@@ -79,13 +94,16 @@ async function requestBackendJwtLogin(
         role: payload?.data?.role
       };
     }
-  } catch {
+  } catch (err: any) {
+    if (err?.code === 'USE_GOOGLE_AUTH') throw err;
     // Backend may be offline in static/offline environments; Firestore session still works.
   }
   return { token: null, firebaseCustomToken: null };
 }
 
-async function requestBackendJwtFromFirebase(fbUser: any): Promise<{ token: string | null; forbiddenMessage?: string }> {
+async function requestBackendJwtFromFirebase(
+  fbUser: any
+): Promise<{ token: string | null; forbiddenMessage?: string; firebaseCustomToken?: string | null; userId?: string }> {
   try {
     if (!fbUser || typeof fbUser.getIdToken !== 'function') return { token: null };
     const idToken = await fbUser.getIdToken();
@@ -106,11 +124,16 @@ async function requestBackendJwtFromFirebase(fbUser: any): Promise<{ token: stri
     }
     if (!res.ok) return { token: null };
     const payload = await res.json();
-    const jwt = payload?.data?.token;
-    if (typeof jwt === 'string' && jwt.includes('.')) {
+    const data = payload?.data;
+    const jwt = typeof data?.token === 'string' && data.token.includes('.') ? data.token : null;
+    if (jwt) {
       localStorage.setItem(BACKEND_JWT_KEY, jwt);
-      return { token: jwt };
     }
+    return {
+      token: jwt,
+      firebaseCustomToken: typeof data?.firebaseCustomToken === 'string' ? data.firebaseCustomToken : null,
+      userId: typeof data?.userId === 'string' ? data.userId : undefined
+    };
   } catch {
     // Non-fatal fallback
   }
@@ -491,6 +514,32 @@ export const authService = {
     };
   },
 
+  async getEmailAuthHint(email: string): Promise<{ exists: boolean; hasPassword: boolean; usesGoogle: boolean } | null> {
+    const clean = (email || '').trim().toLowerCase();
+    if (!clean || !clean.includes('@')) return null;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/auth/provider-hint`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: clean }),
+        signal: AbortSignal.timeout(3000)
+      });
+      if (!res.ok) return null;
+      const payload = await res.json();
+      const data = payload?.data;
+      if (data && typeof data.exists === 'boolean') {
+        return {
+          exists: Boolean(data.exists),
+          hasPassword: Boolean(data.hasPassword),
+          usesGoogle: Boolean(data.usesGoogle)
+        };
+      }
+    } catch {
+      // Backend offline
+    }
+    return null;
+  },
+
   /**
    * Kiểm tra email đã tồn tại trong hệ thống hay chưa và kiểm tra cổng đăng ký mới có đang mở không.
    */
@@ -862,7 +911,7 @@ export const authService = {
         if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
           const backendAuth = await requestBackendJwtLogin(emailInput, password);
           if (backendAuth.firebaseCustomToken && auth.currentUser) {
-            return await this.handleFirebaseUser(auth.currentUser);
+            return await this.handleFirebaseUser(auth.currentUser, emailInput);
           }
           if (backendAuth.token) {
             // Đảm bảo không giữ phiên Firebase Auth cũ của tài khoản khác
@@ -927,12 +976,13 @@ export const authService = {
         }
 
         if (matchedDoc) {
+          if (!matchedDoc.password) {
+            throw createUseGoogleAuthError(emailInput);
+          }
           const hashedInput = await hashPassword(password);
-          if (password && matchedDoc.password) {
-            const isMatch = (matchedDoc.password === hashedInput) || (matchedDoc.password === password);
-            if (!isMatch) {
-              throw new Error('Mật khẩu không chính xác.');
-            }
+          const isMatch = (matchedDoc.password === hashedInput) || (matchedDoc.password === password);
+          if (!isMatch) {
+            throw new Error('Mật khẩu không chính xác.');
           }
 
           const role: Role = normalizeRole(matchedDoc.role);
@@ -986,7 +1036,7 @@ export const authService = {
         }
       }
     } catch (e: any) {
-      if (e.message === 'Mật khẩu không chính xác.') throw e;
+      if (e.message === 'Mật khẩu không chính xác.' || e?.code === 'USE_GOOGLE_AUTH') throw e;
       console.warn('[Firestore Auth] Lỗi tìm kiếm Firestore:', e);
     }
 
@@ -1045,12 +1095,13 @@ export const authService = {
     );
 
     if (found) {
+      if (!found.password) {
+        throw createUseGoogleAuthError(emailInput);
+      }
       const hashedInput = await hashPassword(password);
-      if (password && found.password) {
-        const isMatch = (found.password === hashedInput) || (found.password === password);
-        if (!isMatch) {
-          throw new Error('Mật khẩu không chính xác.');
-        }
+      const isMatch = (found.password === hashedInput) || (found.password === password);
+      if (!isMatch) {
+        throw new Error('Mật khẩu không chính xác.');
       }
       const role: Role = normalizeRole(found.role);
       const user: User = {
@@ -1195,37 +1246,61 @@ export const authService = {
   /**
    * Đồng bộ và quản lý phiên làm việc người dùng Firebase với Firestore
    */
-  async handleFirebaseUser(fbUser: any): Promise<{ user: User; token: string }> {
-    if (!fbUser || !fbUser.email) {
-      throw new Error('Không thể lấy thông tin email từ tài khoản Google của bạn.');
+  async handleFirebaseUser(fbUser: any, fallbackEmail?: string): Promise<{ user: User; token: string }> {
+    const providerEmail = Array.isArray(fbUser?.providerData)
+      ? fbUser.providerData.find((p: any) => typeof p?.email === 'string' && p.email.trim())?.email
+      : undefined;
+    const resolvedEmail = (fbUser?.email || providerEmail || fallbackEmail || '').trim().toLowerCase();
+    if (!fbUser || !resolvedEmail) {
+      throw new Error('Không thể lấy thông tin email từ tài khoản của bạn. Vui lòng thử lại hoặc đăng nhập bằng email.');
     }
 
-    const emailClean = fbUser.email.trim().toLowerCase();
+    const emailClean = resolvedEmail;
     const displayName = fbUser.displayName?.trim() || emailClean.split('@')[0];
     const photoURL = fbUser.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${emailClean}`;
     const isAdmin = isAdminEmail(emailClean);
 
+    // Exchange Firebase ID token first so a manual account logging in via Google switches to its canonical UID.
+    const exchangeRes = await requestBackendJwtFromFirebase(fbUser);
+    if (exchangeRes.forbiddenMessage) {
+      if (auth) {
+        await signOut(auth).catch(() => {});
+      }
+      throw new Error(exchangeRes.forbiddenMessage);
+    }
+    if (exchangeRes.firebaseCustomToken && isFirebaseAuthReady && auth) {
+      try {
+        await signInWithCustomToken(auth, exchangeRes.firebaseCustomToken);
+      } catch (e) {
+        console.warn('[Firebase Auth] Canonical custom token sign-in skipped:', e);
+      }
+    }
+
     let matchedDoc: any = null;
     let matchedDocId: string = '';
 
-    // 1. Kiểm tra tài khoản trong Firestore 'users'
+    // 1. Kiểm tra tài khoản trong Firestore 'users' (ưu tiên đọc trực tiếp canonical UID từ backend để khớp isOwner)
     if (db) {
       try {
-        const usersRef = collection(db, 'users');
-        const qEmail = query(usersRef, where('email', '==', emailClean), limit(1));
-        const snapEmail = await getDocs(qEmail);
-        if (!snapEmail.empty) {
-          matchedDoc = snapEmail.docs[0].data();
-          matchedDocId = snapEmail.docs[0].id;
-        } else {
+        const preferredUid = exchangeRes.userId || fbUser.uid;
+        if (preferredUid) {
           try {
-            const directDoc = await getDoc(doc(db, 'users', fbUser.uid));
+            const directDoc = await getDoc(doc(db, 'users', preferredUid));
             if (directDoc.exists()) {
               matchedDoc = directDoc.data();
               matchedDocId = directDoc.id;
             }
           } catch {
-            // bỏ qua lỗi đọc id trực tiếp
+            // tiếp tục thử truy vấn theo email nếu cần
+          }
+        }
+        if (!matchedDoc) {
+          const usersRef = collection(db, 'users');
+          const qEmail = query(usersRef, where('email', '==', emailClean), limit(1));
+          const snapEmail = await getDocs(qEmail);
+          if (!snapEmail.empty) {
+            matchedDoc = snapEmail.docs[0].data();
+            matchedDocId = snapEmail.docs[0].id;
           }
         }
       } catch (dbErr) {
@@ -1266,11 +1341,11 @@ export const authService = {
         appUser = streakRes.user;
       }
 
-      // Cập nhật avatarUrl nếu chưa có (KHÔNG tự cộng streak khi chỉ đăng nhập Google)
+      // Cập nhật avatarUrl nếu chưa có (giữ nguyên mật khẩu/provider gốc nếu tài khoản đã có mật khẩu)
       if (db && matchedDocId && !matchedDoc.avatarUrl) {
         try {
           await updateDoc(doc(db, 'users', matchedDocId), {
-            authProvider: 'google',
+            authProvider: matchedDoc.password ? 'google_linked' : 'google',
             avatarUrl: photoURL
           });
         } catch (uErr) {
@@ -1341,7 +1416,7 @@ export const authService = {
         u.email?.toLowerCase() === emailClean || u.id === appUser.id
       );
       if (idx >= 0) {
-        registeredUsers[idx] = { ...registeredUsers[idx], ...appUser, authProvider: 'google' };
+        registeredUsers[idx] = { ...registeredUsers[idx], ...appUser };
       } else {
         registeredUsers.push({ ...appUser, authProvider: 'google' });
       }
@@ -1350,13 +1425,6 @@ export const authService = {
       // bỏ qua lỗi storage
     }
 
-    const exchangeRes = await requestBackendJwtFromFirebase(fbUser);
-    if (exchangeRes.forbiddenMessage) {
-      if (auth) {
-        await signOut(auth).catch(() => {});
-      }
-      throw new Error(exchangeRes.forbiddenMessage);
-    }
     const token = exchangeRes.token || `token_google_${Date.now()}_${appUser.id}`;
     this.setSession(token, appUser);
     window.dispatchEvent(new Event('kizuna_user_updated'));
@@ -1368,7 +1436,7 @@ export const authService = {
    * - Trên ứng dụng di động (Android APK / Capacitor): Sử dụng native Google Play Services dialog trực tiếp trong app
    * - Trên trình duyệt Web máy tính / điện thoại: Sử dụng Firebase Popup / Redirect
    */
-  async loginWithGoogle(): Promise<{ user: User; token: string }> {
+  async loginWithGoogle(loginHint?: string): Promise<{ user: User; token: string }> {
     if (!auth) {
       throw new Error('Hệ thống Firebase Authentication chưa được khởi tạo. Vui lòng kiểm tra lại cấu hình.');
     }
@@ -1408,8 +1476,11 @@ export const authService = {
 
     // 2. Chạy trên trình duyệt Web (Desktop / Mobile Web)
     const provider = new GoogleAuthProvider();
+    provider.addScope('email');
+    provider.addScope('profile');
     provider.setCustomParameters({
-      prompt: 'select_account'
+      prompt: 'select_account',
+      ...(loginHint && loginHint.includes('@') ? { login_hint: loginHint.trim().toLowerCase() } : {})
     });
 
     let fbUser: any = null;

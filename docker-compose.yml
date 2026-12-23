@@ -15,6 +15,7 @@ services:
       - KIZUNA_AI_DAILY_LIMIT=${KIZUNA_AI_DAILY_LIMIT:-100}
       - KIZUNA_SENSEI_QWEN_ENABLED=${KIZUNA_SENSEI_QWEN_ENABLED:-false}
       - KIZUNA_SENSEI_OLLAMA_BASE_URL=${KIZUNA_SENSEI_OLLAMA_BASE_URL:-http://127.0.0.1:11434}
+      - FIREBASE_VAPID_KEY=${FIREBASE_VAPID_KEY:-}
     volumes:
       - ./docs:/app/docs:ro
     networks:

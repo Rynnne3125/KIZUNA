@@ -33,6 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -160,28 +161,32 @@ public class UserServiceImpl implements UserService {
             User fsUser = userFirestoreRepository != null
                     ? userFirestoreRepository.findByEmailOrUsername(loginRequest.getUsername())
                     : null;
-            if (fsUser != null && !fsUser.isDeleted() && fsUser.isEnabled()
-                    && verifyFirestorePassword(loginRequest.getPassword(), fsUser.getPassword())) {
-                String normalizedRole = normalizeRole(fsUser.getRole(), fsUser.getEmail());
-                fsUser.setRole(normalizedRole);
-                if (fsUser.getUsername() == null || fsUser.getUsername().isBlank()) {
-                    String em = fsUser.getEmail() != null ? fsUser.getEmail() : loginRequest.getUsername();
-                    fsUser.setUsername(em.contains("@") ? em.substring(0, em.indexOf('@')) : em);
+            if (fsUser != null && !fsUser.isDeleted() && fsUser.isEnabled()) {
+                if (fsUser.getPassword() == null || fsUser.getPassword().isBlank()) {
+                    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "USE_GOOGLE_AUTH");
                 }
-                // Cache encoded password in memory repository so JwtAuthenticationFilter can load UserDetails
-                User cached = new User(
-                        fsUser.getId(),
-                        fsUser.getUsername(),
-                        passwordEncoder.encode(loginRequest.getPassword()),
-                        fsUser.getFullName(),
-                        fsUser.getEmail(),
-                        normalizedRole,
-                        fsUser.isEnabled()
-                );
-                userRepository.save(cached);
-                String token = tokenProvider.generateToken(cached.getUsername(), cached.getRole());
-                String customToken = createFirebaseCustomTokenIfAvailable(cached.getId(), cached.getRole());
-                return new LoginResponse(token, cached.getUsername(), cached.getRole(), tokenProvider.getExpirationMs(), customToken);
+                if (verifyFirestorePassword(loginRequest.getPassword(), fsUser.getPassword())) {
+                    String normalizedRole = normalizeRole(fsUser.getRole(), fsUser.getEmail());
+                    fsUser.setRole(normalizedRole);
+                    if (fsUser.getUsername() == null || fsUser.getUsername().isBlank()) {
+                        String em = fsUser.getEmail() != null ? fsUser.getEmail() : loginRequest.getUsername();
+                        fsUser.setUsername(em.contains("@") ? em.substring(0, em.indexOf('@')) : em);
+                    }
+                    // Cache encoded password in memory repository so JwtAuthenticationFilter can load UserDetails
+                    User cached = new User(
+                            fsUser.getId(),
+                            fsUser.getUsername(),
+                            passwordEncoder.encode(loginRequest.getPassword()),
+                            fsUser.getFullName(),
+                            fsUser.getEmail(),
+                            normalizedRole,
+                            fsUser.isEnabled()
+                    );
+                    userRepository.save(cached);
+                    String token = tokenProvider.generateToken(cached.getUsername(), cached.getRole());
+                    String customToken = createFirebaseCustomTokenIfAvailable(cached.getId(), cached.getRole());
+                    return new LoginResponse(token, cached.getUsername(), cached.getRole(), tokenProvider.getExpirationMs(), customToken);
+                }
             }
             throw new BadCredentialsException("Invalid username or password");
         }
@@ -220,6 +225,28 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    public Map<String, Object> getEmailAuthHint(String email) {
+        String clean = email == null ? "" : email.trim().toLowerCase();
+        if (clean.isEmpty() || !clean.contains("@")) {
+            return Map.of("exists", false, "hasPassword", false, "usesGoogle", false);
+        }
+        if (userFirestoreRepository != null) {
+            try {
+                User fsUser = userFirestoreRepository.findByEmail(clean);
+                if (fsUser != null && !fsUser.isDeleted() && fsUser.isEnabled()) {
+                    boolean hasPassword = fsUser.getPassword() != null && !fsUser.getPassword().isBlank();
+                    String provider = fsUser.getAuthProvider() == null ? "" : fsUser.getAuthProvider().toLowerCase();
+                    boolean usesGoogle = !hasPassword || provider.contains("google");
+                    return Map.of("exists", true, "hasPassword", hasPassword, "usesGoogle", usesGoogle);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        boolean inMemory = userRepository.findByEmail(clean).filter(u -> !u.isDeleted()).isPresent();
+        return Map.of("exists", inMemory, "hasPassword", inMemory, "usesGoogle", false);
+    }
+
+    @Override
     public LoginResponse register(RegisterRequest registerRequest) {
         if (systemSettingsRepository != null && !systemSettingsRepository.getSettings().isAllowNewRegistrations()) {
             throw new ResponseStatusException(
@@ -248,6 +275,18 @@ public class UserServiceImpl implements UserService {
         String rawPassword = registerRequest.getPassword().trim();
 
         if (isEmailRegistered(cleanEmail)) {
+            if (userFirestoreRepository != null) {
+                try {
+                    User fsExisting = userFirestoreRepository.findByEmail(cleanEmail);
+                    if (fsExisting != null && !fsExisting.isDeleted()
+                            && (fsExisting.getPassword() == null || fsExisting.getPassword().isBlank())) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "USE_GOOGLE_AUTH");
+                    }
+                } catch (ResponseStatusException rse) {
+                    throw rse;
+                } catch (Exception ignored) {
+                }
+            }
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Địa chỉ email này đã được đăng ký. Vui lòng đăng nhập hoặc sử dụng email khác."
@@ -273,6 +312,9 @@ public class UserServiceImpl implements UserService {
                 true
         );
         fsUser.setLevel("Tân binh");
+        fsUser.setPlacementCompleted(false);
+        fsUser.setPlacementVerified(false);
+        fsUser.setAuthProvider("backend_email");
         fsUser.setAvatarUrl(avatarUrl);
         fsUser.setDeleted(false);
         fsUser.setCreatedAt(nowIso);
@@ -297,6 +339,9 @@ public class UserServiceImpl implements UserService {
                 true
         );
         memoryUser.setLevel("Tân binh");
+        memoryUser.setPlacementCompleted(false);
+        memoryUser.setPlacementVerified(false);
+        memoryUser.setAuthProvider("backend_email");
         memoryUser.setAvatarUrl(avatarUrl);
         memoryUser.setDeleted(false);
         memoryUser.setCreatedAt(nowIso);
@@ -390,12 +435,15 @@ public class UserServiceImpl implements UserService {
                 : email.substring(0, email.indexOf('@'));
         String finalUid = uid != null ? uid : ("g_" + Math.abs(email.hashCode()));
         String finalFullName = (fullName != null && !fullName.isBlank()) ? fullName : (fsUser != null && fsUser.getFullName() != null ? fsUser.getFullName() : username);
+        String canonicalUid = (fsUser != null && fsUser.getId() != null && !fsUser.getId().isBlank())
+                ? fsUser.getId()
+                : finalUid;
         final String finalEmail = email;
 
         User cached = userRepository.findByUsernameOrEmail(finalEmail).orElseGet(() -> new User(
-                fsUser != null && fsUser.getId() != null ? fsUser.getId() : finalUid,
+                canonicalUid,
                 username,
-                passwordEncoder.encode("firebase_oauth_" + finalUid),
+                passwordEncoder.encode("firebase_oauth_" + canonicalUid),
                 finalFullName,
                 finalEmail,
                 role,
@@ -407,7 +455,14 @@ public class UserServiceImpl implements UserService {
         userRepository.save(cached);
 
         String token = tokenProvider.generateToken(cached.getUsername(), cached.getRole());
-        return new LoginResponse(token, cached.getUsername(), cached.getRole(), tokenProvider.getExpirationMs());
+        String customToken = (fsUser != null && !canonicalUid.equals(uid))
+                ? createFirebaseCustomTokenIfAvailable(canonicalUid, role)
+                : null;
+        LoginResponse response = new LoginResponse(token, cached.getUsername(), cached.getRole(), tokenProvider.getExpirationMs(), customToken);
+        response.setUserId(canonicalUid);
+        response.setFullName(cached.getFullName());
+        response.setEmail(cached.getEmail());
+        return response;
     }
 
     private String createFirebaseCustomTokenIfAvailable(String uid, String role) {

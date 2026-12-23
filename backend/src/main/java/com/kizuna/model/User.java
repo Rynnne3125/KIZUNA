@@ -33,9 +33,11 @@ public class User {
     private String avatarUrl = "";
     private String level = "N5";
     private Boolean placementVerified;
+    private Boolean placementCompleted;
     private Integer placementScore;
     private String placementMethod;
     private Map<String, Object> placementDetails;
+    private String authProvider;
     private String lastAntiCheatNote;
     private String lastActiveDate;
     private String lastStudiedAt;
@@ -135,6 +137,9 @@ public class User {
     public Boolean getPlacementVerified() { return placementVerified; }
     public void setPlacementVerified(Boolean placementVerified) { this.placementVerified = placementVerified; }
 
+    public Boolean getPlacementCompleted() { return placementCompleted; }
+    public void setPlacementCompleted(Boolean placementCompleted) { this.placementCompleted = placementCompleted; }
+
     public Integer getPlacementScore() { return placementScore; }
     public void setPlacementScore(Integer placementScore) { this.placementScore = placementScore; }
 
@@ -143,6 +148,9 @@ public class User {
 
     public Map<String, Object> getPlacementDetails() { return placementDetails; }
     public void setPlacementDetails(Map<String, Object> placementDetails) { this.placementDetails = placementDetails; }
+
+    public String getAuthProvider() { return authProvider; }
+    public void setAuthProvider(String authProvider) { this.authProvider = authProvider; }
 
     public String getLastAntiCheatNote() { return lastAntiCheatNote; }
     public void setLastAntiCheatNote(String lastAntiCheatNote) { this.lastAntiCheatNote = lastAntiCheatNote; }

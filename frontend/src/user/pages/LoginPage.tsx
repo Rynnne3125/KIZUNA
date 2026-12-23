@@ -218,19 +218,27 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         onLoginSuccess(res.user);
       }, 500);
     } catch (err: any) {
+      if (err?.code === 'USE_GOOGLE_AUTH') {
+        const hintEmail = loginEmail.trim().toLowerCase();
+        setError(null);
+        setSuccessMsg('Email này đã đăng nhập bằng Google. Đang chuyển sang đăng nhập bằng Google...');
+        setLoading(false);
+        void handleGoogleSignIn(hintEmail);
+        return;
+      }
       setError(err.message || 'Email hoặc mật khẩu không chính xác.');
       setLoading(false);
     }
   };
 
   // Handle Google Sign-in with Firebase Authentication
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (loginHint?: string) => {
     if (loading) return;
     setLoading(true);
     setError(null);
     setSuccessMsg(null);
     try {
-      const res = await authService.loginWithGoogle();
+      const res = await authService.loginWithGoogle(loginHint);
       const isAdmin = res.user.role === 'ROLE_ADMIN';
       setSuccessMsg(isAdmin 
         ? 'Đăng nhập Google thành công! Đang chuyển đến trang quản trị...'
@@ -284,6 +292,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setLoading(true);
 
     try {
+      const cleanEmail = regEmail.trim().toLowerCase();
+      const hint = await authService.getEmailAuthHint(cleanEmail);
+      if (hint?.exists) {
+        setIsLoginMode(true);
+        setLoginEmail(cleanEmail);
+        if (hint.usesGoogle && !hint.hasPassword) {
+          setSuccessMsg('Email này đã đăng nhập bằng Google. Đang chuyển sang đăng nhập bằng Google...');
+          setLoading(false);
+          void handleGoogleSignIn(cleanEmail);
+          return;
+        }
+        setError('Email này đã có tài khoản. Vui lòng đăng nhập bằng mật khẩu hoặc Google.');
+        return;
+      }
+
       await authService.sendRegistrationOtp(regEmail, fullNameCheck.normalized || regFullName);
       setRegStep('OTP');
       setResendCooldown(60);
@@ -613,7 +636,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
                     <button
                       type="button"
-                      onClick={handleGoogleSignIn}
+                      onClick={() => void handleGoogleSignIn()}
                       disabled={loading}
                       className="w-full h-11 sm:h-12 flex items-center justify-center gap-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 active:bg-slate-100 dark:active:bg-slate-600 disabled:opacity-60 text-slate-700 dark:text-slate-200 font-semibold rounded-xl border border-slate-200 dark:border-slate-700 shadow-xs text-sm sm:text-[15px] transition-all cursor-pointer"
                     >
@@ -801,7 +824,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
                     <button
                       type="button"
-                      onClick={handleGoogleSignIn}
+                      onClick={() => void handleGoogleSignIn()}
                       disabled={loading || !allowNewRegistrations}
                       className="w-full h-11 sm:h-12 flex items-center justify-center gap-3 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 active:bg-slate-100 disabled:opacity-60 text-slate-700 dark:text-slate-200 font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:border-slate-300 shadow-xs text-sm sm:text-[15px] transition-all cursor-pointer disabled:cursor-not-allowed"
                     >
@@ -826,11 +849,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     className="space-y-4"
                   >
                     {/* Thông báo kiểm tra email đơn giản */}
-                    <div className="bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 rounded-2xl p-4 text-center">
+                    <div className="bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 rounded-2xl p-4 text-center space-y-1">
                       <div className="flex items-center justify-center gap-2 text-emerald-900 dark:text-emerald-300 font-semibold text-sm">
                         <MailCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                         <span>Hãy kiểm tra hòm thư email của bạn</span>
                       </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                        Nếu chưa thấy trong Hộp thư đến, vui lòng kiểm tra mục Thư rác (Spam) hoặc Quảng cáo và bấm &quot;Không phải thư rác&quot;.
+                      </p>
                     </div>
 
                     {/* 6-Digit OTP Code Input */}

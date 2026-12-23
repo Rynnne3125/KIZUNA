@@ -34,25 +34,24 @@ export const emailService = {
     // 1. Gửi qua EmailJS Cloud nếu đã thiết lập các biến trong frontend/.env
     if (serviceId && templateId && publicKey) {
       try {
-        const templateParams = {
+        const replyTo = (import.meta.env.VITE_OTP_REPLY_TO || '').trim();
+        const templateParams: Record<string, string> = {
           email: toEmail, // EmailJS template {{email}}
           to_email: toEmail, // EmailJS template {{to_email}}
           user_email: toEmail,
           to: toEmail,
-          recipient: toEmail,
-          to_name: toName || 'Học viên KIZUNA',
-          user_name: toName || 'Học viên KIZUNA',
-          name: toName || 'Học viên KIZUNA',
+          to_name: toName || 'Học viên',
+          user_name: toName || 'Học viên',
+          name: toName || 'Học viên',
           otp_code: otpCode, // EmailJS template {{otp_code}}
           otp: otpCode,
           code: otpCode,
-          passcode: otpCode,
-          sender_email: OFFICIAL_SENDER_EMAIL,
-          from_name: 'KIZUNA - Học tiếng Nhật',
-          reply_to: OFFICIAL_SENDER_EMAIL,
-          app_name: 'KIZUNA Japanese Learning Platform',
+          subject: 'Mã xác thực đăng ký KIZUNA',
+          from_name: 'KIZUNA',
+          app_name: 'KIZUNA',
           time: '5 phút',
-          expires_in: '5 phút'
+          expires_in: '5 phút',
+          ...(replyTo ? { reply_to: replyTo, sender_email: replyTo } : {})
         };
 
         const response = await emailjs.send(

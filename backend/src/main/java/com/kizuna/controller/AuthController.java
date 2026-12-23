@@ -49,6 +49,15 @@ public class AuthController {
     }
 
     /**
+     * Return minimal auth method flags (no PII) so the UI can route Google-only emails directly to Google Sign-In.
+     */
+    @PostMapping("/provider-hint")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getProviderHint(@RequestBody Map<String, String> body) {
+        Map<String, Object> hint = userService.getEmailAuthHint(body.get("email"));
+        return ResponseEntity.ok(ApiResponse.success("Provider hint fetched", hint));
+    }
+
+    /**
      * Register a new standard learner account (ROLE_USER) with full-name, email uniqueness, and password checks.
      */
     @PostMapping("/register")
