@@ -93,6 +93,11 @@ test.describe('KIZUNA Web E2E Flows', () => {
     await expect(page.getByText('CHẶNG 5', { exact: true })).toBeVisible();
     await expect(page.getByText('Đang học', { exact: true }).first()).toBeVisible();
     await page.getByText('Vào học', { exact: true }).first().click();
+    await expect(page.getByRole('button', { name: 'Vào học ngay', exact: true })).toHaveCount(4);
+    await expect(page.getByText('Nhiệm vụ (0/4)', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Vào học ngay', exact: true }).nth(2).click();
+    await expect(page.getByText('Nhiệm vụ 3/4:', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Trở về chi tiết mốc' }).click();
     await expect(page.getByText('Quay lại danh sách Mốc', { exact: false })).toBeVisible();
     await page.getByText('Quay lại danh sách Mốc', { exact: false }).click();
     await page.getByText('Quay lại danh sách Chặng', { exact: false }).click();

@@ -114,6 +114,8 @@ export function getRoadmapAccess(
     : null;
   const completed = new Set(completedMilestoneIds);
   const unlockedMilestoneIds = new Set<string>();
+  const placementUnlockedMilestoneIds = new Set<string>();
+  const recommendedStageId = placement && placement.answeredCount > 0 ? placementTarget?.stage.id : undefined;
   const orderedStages = [...stages].sort((left, right) =>
     JLPT_LEVELS.indexOf(left.jlptLevel ?? 'N5') - JLPT_LEVELS.indexOf(right.jlptLevel ?? 'N5') ||
     left.orderIndex - right.orderIndex || left.id.localeCompare(right.id));
@@ -133,7 +135,9 @@ export function getRoadmapAccess(
     items.sort((left, right) => left.orderIndex - right.orderIndex || left.id.localeCompare(right.id));
     const stageEntryUnlocked = level === previousLevel ? previousStageCompleted : level === 'N5';
     for (const [index, item] of items.entries()) {
-      if (completed.has(item.id) || passedLevels.includes(level) || item.id === placementTarget?.milestone.id ||
+      const unlockedByPlacement = passedLevels.includes(level) || stage.id === recommendedStageId;
+      if (unlockedByPlacement) placementUnlockedMilestoneIds.add(item.id);
+      if (completed.has(item.id) || unlockedByPlacement || item.id === placementTarget?.milestone.id ||
           (index === 0 ? stageEntryUnlocked : completed.has(items[index - 1].id))) {
         unlockedMilestoneIds.add(item.id);
         lastAccessibleStage = stage;
@@ -143,7 +147,7 @@ export function getRoadmapAccess(
     previousStageCompleted = items.length > 0 && items.every(item => completed.has(item.id));
   }
 
-  return { passedLevels, placementTarget, unlockedMilestoneIds, lastAccessibleStage };
+  return { passedLevels, placementTarget, unlockedMilestoneIds, placementUnlockedMilestoneIds, lastAccessibleStage };
 }
 
 function eligiblePlacementCandidates(stages: Stage[], milestones: Milestone[], level: PlacementLevel,

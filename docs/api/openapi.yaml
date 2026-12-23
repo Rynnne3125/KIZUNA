@@ -91,6 +91,11 @@ components:
       type: object
       required: [studentInput]
       properties:
+        provider:
+          type: string
+          enum: [GEMINI, QWEN]
+          default: GEMINI
+          description: QWEN tries local Ollama first, then Gemini, then local evaluation. GEMINI skips Ollama.
         milestoneId:
           type: string
         milestoneTitle:

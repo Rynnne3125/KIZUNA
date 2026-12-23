@@ -13,6 +13,8 @@ This guide explains how learners and administrators use KIZUNA on Web, PWA, and 
    - Gemini checks each selection against the answer key. KIZUNA verifies the grades and unlocks every passed level. Gemini recommends a lesson from the last playable stage of the highest passed level. If you have yet to pass N5, your N5 score determines the starting stage. **Xem lộ trình học tập** opens the recommended lesson. If Gemini is unavailable or returns inconsistent grades, local scoring opens the last accessible stage.
 
 ### Following the Learning Roadmap
+- Trong nhiệm vụ Đối thoại AI Sensei, menu cạnh nút gửi mặc định chọn Qwen. Nếu Ollama không trả được kết quả, backend thử Gemini rồi dùng bộ chấm dự phòng nếu Gemini cũng thất bại. Chọn Gemini để gọi thẳng Gemini. Để dùng Qwen, chạy Ollama cùng máy với backend, có model `qwen2.5:7b-instruct-q4_k_m` và đặt `KIZUNA_SENSEI_QWEN_ENABLED=true` khi khởi động backend. Bản build frontend cần `VITE_SENSEI_QWEN_ENABLED=true` để hiển thị menu.
+- Xếp lớp mở quyền truy cập mọi nhiệm vụ trong các cấp đã vượt qua và chặng được đề xuất. Tiến độ chỉ ghi nhận nhiệm vụ thực sự hoàn thành.
 - Trang chủ hiển thị số thẻ đã thuộc và cần ôn của lượt SRS gần nhất trên thiết bị. Tiến độ chặng đếm các mốc đã hoàn thành.
 - Open the **Roadmap** tab to browse stages from JLPT N5 to N3.
 - Select an unlocked milestone to view its communication context, Can-do goal, and required quests:

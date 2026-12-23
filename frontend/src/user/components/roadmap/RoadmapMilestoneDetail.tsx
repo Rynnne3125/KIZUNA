@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 
 interface RoadmapMilestoneDetailProps {
+  unlockAllQuests?: boolean;
   offlineReview?: SrsRoundSummary;
   milestone: Milestone;
   stage: Stage | null;
@@ -44,6 +45,7 @@ function cleanMilestoneTitle(raw: string): string {
 }
 
 export const RoadmapMilestoneDetail: React.FC<RoadmapMilestoneDetailProps> = ({
+  unlockAllQuests = false,
   offlineReview,
   milestone,
   stage,
@@ -355,7 +357,7 @@ export const RoadmapMilestoneDetail: React.FC<RoadmapMilestoneDetailProps> = ({
             const stepNum = q.stepIndex || idx + 1;
             const prevStep = idx > 0 ? (displayQuests[idx - 1]?.stepIndex || idx) : 0;
             const questDone = completedQuestIndices.includes(stepNum);
-            const isUnlocked = isMilestoneCompleted || questDone || idx === 0 || completedQuestIndices.includes(prevStep);
+            const isUnlocked = unlockAllQuests || isMilestoneCompleted || questDone || idx === 0 || completedQuestIndices.includes(prevStep);
 
             return (
               <div

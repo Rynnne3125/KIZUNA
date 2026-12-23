@@ -725,6 +725,7 @@ export const RoadmapPage: React.FC<RoadmapPageProps> = ({
         /* ================= TẦNG 4: BÀI HỌC CHI TIẾT & BÀI TẬP ================= */
         selectedMilestone && (
           <RoadmapMilestoneDetail
+            unlockAllQuests={access.placementUnlockedMilestoneIds.has(selectedMilestone.id)}
             key={selectedMilestone.id + (offlineReview ? '-review' : '')}
             offlineReview={offlineReview?.milestoneId === selectedMilestone.id ? offlineReview : undefined}
             milestone={selectedMilestone}
