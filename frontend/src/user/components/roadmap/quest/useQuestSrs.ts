@@ -4,12 +4,14 @@ import { SrsCardItem, shuffleArray } from './questTypes';
 interface UseQuestSrsParams {
   displayVocabList: SrsCardItem[];
   onAutoSaveQuest: () => Promise<void>;
+  onRoundFinished: (masteredIds: ReadonlySet<string>) => void;
   onToggleFullscreen: () => void;
 }
 
 export function useQuestSrs({
   displayVocabList,
   onAutoSaveQuest,
+  onRoundFinished,
   onToggleFullscreen
 }: UseQuestSrsParams) {
   const [isShuffle, setIsShuffle] = useState(false);
@@ -74,6 +76,7 @@ export function useQuestSrs({
         setCardIndex(prev => prev + 1);
       } else {
         setSrsFinished(true);
+        onRoundFinished(nextMastered);
         if (displayVocabList.length > 0 && nextMastered.size >= displayVocabList.length) {
           void onAutoSaveQuest();
         }
@@ -86,6 +89,7 @@ export function useQuestSrs({
       learningIds,
       cardIndex,
       displayVocabList.length,
+      onRoundFinished,
       onAutoSaveQuest
     ]
   );
@@ -94,6 +98,7 @@ export function useQuestSrs({
     setIsFlipped(false);
     setDragX(0);
     setSrsFinished(true);
+    onRoundFinished(masteredIds);
     if (displayVocabList.length > 0 && masteredIds.size >= displayVocabList.length) {
       void onAutoSaveQuest();
     }

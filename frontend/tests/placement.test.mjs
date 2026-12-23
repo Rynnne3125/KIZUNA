@@ -86,7 +86,7 @@ const {
   getPassedPlacementLevels, formatPlacementStageTitle, getRoadmapAccess, assessPlacement, comparePlacementVersions
 } = await import(pathToFileURL(bundle));
 const screening = { studyBackground: 'basic_alphabet', certificate: 'none', goal: 'hobby', weeklyHours: '3_to_7h' };
-const questions = ['N5', 'N4'].flatMap(level => placementService.getQuestionsForLevel(level, 1));
+const questions = ['N5', 'N4'].flatMap(level => placementService.getQuestionsForLevel(level, 1).slice(0, 4));
 const answers = Object.fromEntries(questions.filter(question => question.level === 'N5').map(question => [question.id, question.correctAnswer]));
 const aiReply = (milestoneId, grades = '') => ({ ok: true, json: async () => ({ milestoneId, grades, confidence: 'MODERATE', model: 'gemini-mock', latencyMs: 25 }) });
 
@@ -152,7 +152,7 @@ test('set 06: both 5/8 splits exclude introductory lessons and checkpoints even 
   try {
     placementService.getPlacementCatalog = async () => curriculum;
     for (const n5 of [3, 4]) {
-      const quiz = ['N5', 'N4'].flatMap(level => placementService.getQuestionsForLevel(level, 6));
+      const quiz = ['N5', 'N4'].flatMap(level => placementService.getQuestionsForLevel(level, 6).slice(0, 4));
       const picks = Object.fromEntries(quiz.map((q, i) => [q.id, i < n5 || (i >= 4 && i < 9 - n5)
         ? q.correctAnswer : q.options.find(opt => opt.key !== q.correctAnswer).key]));
       let payload;
@@ -261,8 +261,12 @@ test('keeps existing result compatibility, local profile metadata and question a
   assert.equal(formatPlacementStageTitle('N5', '[N5] Chặng 1'), '[N5] Chặng 1');
   assert.equal(formatPlacementStageTitle('N5', 'Chặng 1'), '[N5] Chặng 1');
   assert.equal(getPlacementTarget(catalog.stages, catalog.milestones, 'N1'), null);
-  assert.equal(placementService.getQuestionsForLevel('N2').length, 4);
-  assert.equal(placementService.getQuestionsForLevel('N1').length, 4);
+  for (const level of ['N5', 'N4', 'N3', 'N2', 'N1']) {
+    const quiz = placementService.getQuestionsForLevel(level, 1);
+    assert.equal(quiz.length, 8);
+    assert.equal(new Set(quiz.map(question => question.id)).size, 8);
+    assert.ok(quiz.some(question => question.category === 'reading'));
+  }
   assert.ok(placementService.getQuestionsForLevel('N5').every(question => question.options.some(option => option.key === question.correctAnswer)));
   local.set('kizuna_user', JSON.stringify({ id: 'profile' }));
   const result = await placementService.evaluatePlacement('profile', screening, {}, []);

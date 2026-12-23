@@ -7,12 +7,13 @@ This guide explains how learners and administrators use KIZUNA on Web, PWA, and 
 ### Signing In & Onboarding
 1. Open the web app or Android application (`KIZUNA`). An active internet connection is required for initial sign-in.
 2. Sign in with email/password or Google Sign-In, or register a new account via email OTP verification.
-3. Open **Làm bài test xếp lớp** on the dashboard or **Bắt đầu xếp lớp** in Roadmap. You can also retake the assessment from either page:
-   - Complete the short orientation survey (study background, goal, weekly hours).
-   - Answer the adaptive diagnostic quiz (N5 up to N1). Scoring at least 75% on a tier unlocks the next tier's questions.
+3. **Bài trắc nghiệm trình độ** opens full-screen after successful email registration. Learners can also start it from the dashboard or Roadmap and retake it from Roadmap.
+   - The survey asks about prior study, certificates, the most recent study period, weekly study time, and the learner’s goal. Beginners can choose the introductory roadmap and skip the diagnostic questions.
+   - The diagnostic has 8 questions per level from N5 through N1, including reading. Answering at least 6 out of 8 correctly unlocks the next tier's questions.
    - Gemini checks each selection against the answer key. KIZUNA verifies the grades and unlocks every passed level. Gemini recommends a lesson from the last playable stage of the highest passed level. If you have yet to pass N5, your N5 score determines the starting stage. **Xem lộ trình học tập** opens the recommended lesson. If Gemini is unavailable or returns inconsistent grades, local scoring opens the last accessible stage.
 
 ### Following the Learning Roadmap
+- Trang chủ hiển thị số thẻ đã thuộc và cần ôn của lượt SRS gần nhất trên thiết bị. Tiến độ chặng đếm các mốc đã hoàn thành.
 - Open the **Roadmap** tab to browse stages from JLPT N5 to N3.
 - Select an unlocked milestone to view its communication context, Can-do goal, and required quests:
   1. **Flashcard / Core Vocabulary & Kanji:** Review terms, readings, Sino-Vietnamese meanings, and example sentences.
@@ -47,3 +48,15 @@ This guide explains how learners and administrators use KIZUNA on Web, PWA, and 
    - Test prompts safely in the **AI Sandbox**.
    - Review learner appeals in the **Audit Queue**: approve (with bonus Active Points) or reject with an admin note.
 4. **System Operations:** Toggle **Maintenance Mode** with a custom message for learners and audit all admin actions in **Activity Logs**.
+
+## Ôn tập offline với E5-small (bản thử nghiệm local)
+
+Sau khi chạy `npm ci` trong `frontend`, dùng PowerShell chạy `.\scripts\prepare-offline-review.ps1` để chuẩn bị ONNX, tokenizer và WASM. Các tệp được lưu trong `frontend/public/local-review-model/` và nằm ngoài Git. Chạy bước này trước khi build bản có E5.
+
+Làm một lượt xếp lớp trên thiết bị để lưu các câu trả lời sai của lượt gần nhất. Mở **Lộ trình** khi còn kết nối để ứng dụng tự chuẩn bị model và bài ôn. Khi ngắt mạng, mục **Ôn tập ngoại tuyến** sẽ hiển thị chặng và bài được đề xuất. Chọn **Ôn bài ngay** để mở bài.
+
+Trình duyệt dùng multilingual E5-small ONNX q8 và WASM để chọn một bài trong các bài đã mở khóa. Câu sai được lưu riêng theo tài khoản trên trình duyệt. Việc xếp lớp và mở khóa tiếp tục chạy theo luồng Gemini hiện tại. Bản Vite dev cần giữ tab mở khi thử ngắt mạng.
+
+Nhiệm vụ thẻ ghi nhớ SRS có bộ thẻ dự phòng lấy từ `KIZUNA_NEJ_SEED_DATA.json` cho 182 mốc. Khi không có thẻ từ nhiệm vụ hoặc từ vựng tải về, ứng dụng mở bộ thẻ đi kèm bản web.
+
+Khi mất mạng, ô **Ôn tập ngoại tuyến** xuất hiện trên Trang chủ và trong danh sách Chặng. Nếu lượt SRS gần nhất còn thẻ chưa thuộc, **Ôn bài ngay** ưu tiên mở đúng nhóm thẻ đó. Hoàn tất lượt ôn sẽ cập nhật số thẻ còn lại trên thiết bị. Lượt ôn riêng không cộng thưởng hoặc mở nhiệm vụ mới.

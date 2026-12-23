@@ -15,6 +15,7 @@ import { assessPlacement, type PlacementAiAssessment, type PlacementCandidate, t
 import { comparePlacementVersions, placementStorage } from './placementStorage';
 import { STAGES_CATALOG, MILESTONES_CATALOG } from '../data/roadmapCatalog';
 import { shouldSkipFirestore, handleFirestoreError } from '../utils/firestoreGuard';
+import { supplementalPlacementQuestions } from '../data/placementSupplementalQuestions';
 
 export interface PlacementAssessmentResult {
   userId: string;
@@ -262,13 +263,14 @@ export const placementService = {
    * Lấy câu hỏi theo tầng độ khó từ Bộ đề được chọn (1 trong 10 bộ) + đảo vị trí đáp án
    */
   getQuestionsForLevel(level: PlacementLevel, setId?: number): DiagnosticQuestion[] {
+    const extraQuestions = supplementalPlacementQuestions(level);
     if (level === 'N2' || level === 'N1') {
-      return ADVANCED_PLACEMENT_QUESTIONS.filter(q => q.level === level).map(shuffleQuestionOptions);
+      return [...ADVANCED_PLACEMENT_QUESTIONS.filter(q => q.level === level), ...extraQuestions].map(shuffleQuestionOptions);
     }
     const targetSetId = setId || this.pickRandomSetId();
     const foundSet = DIAGNOSTIC_QUESTION_SETS.find(s => s.setId === targetSetId) || DIAGNOSTIC_QUESTION_SETS[0];
     const levelQuestions = foundSet.questions.filter(q => q.level === level);
-    return levelQuestions.map(q => shuffleQuestionOptions(q));
+    return [...levelQuestions, ...extraQuestions].map(shuffleQuestionOptions);
   },
 
   /**

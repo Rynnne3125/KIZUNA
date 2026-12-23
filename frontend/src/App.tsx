@@ -24,6 +24,8 @@ import { useTheme } from './user/hooks/useTheme';
 import { AiPlacementModal } from './user/components/placement/AiPlacementModal';
 import { progressService } from './user/services/progressService';
 import { placementService, type PlacementAssessmentResult } from './user/services/placementService';
+import type { Milestone } from './user/types/kizuna';
+import type { SrsRoundSummary } from './user/services/srsRoundHistory';
 import { dailyQuestService } from './user/services/dailyQuestService';
 import { soundService } from './user/services/soundService';
 
@@ -63,8 +65,11 @@ export default function App() {
 
   // Trạng thái mở modal làm bài test thẩm định trình độ thích ứng
   const [isPlacementModalOpen, setIsPlacementModalOpen] = useState(false);
+  const [isRegistrationPlacement, setIsRegistrationPlacement] = useState(false);
   const [openPlacementDestination, setOpenPlacementDestination] = useState(false);
   const [latestPlacement, setLatestPlacement] = useState<PlacementAssessmentResult | null>(null);
+  const [reviewDestination, setReviewDestination] = useState<{ userId: string; milestoneId: string; review?: SrsRoundSummary }>();
+  const clearReviewDestination = useCallback(() => setReviewDestination(undefined), []);
   const handlePlacementDestinationOpened = useCallback(() => setOpenPlacementDestination(false), []);
 
   // Trạng thái kết nối mạng (Online / Weak / Offline) và hàng đợi đồng bộ Firestore
@@ -273,7 +278,7 @@ export default function App() {
     };
   }, [user]);
 
-  const handleTabChange = (tab: UserNavTab, replace = false) => {
+  const handleTabChange = useCallback((tab: UserNavTab, replace = false) => {
     soundService.stop();
     setActiveTab(tab);
     const targetPath = tab === 'home' ? '/' : `/${tab}`;
@@ -285,7 +290,13 @@ export default function App() {
       }
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
+
+  const handleOpenOfflineReview = useCallback((lesson: Milestone, review?: SrsRoundSummary) => {
+    if (!user?.id) return;
+    setReviewDestination({ userId: user.id, milestoneId: lesson.id, review });
+    handleTabChange('roadmap');
+  }, [user?.id, handleTabChange]);
 
   // Đồng bộ lịch sử ban đầu với URL
   useEffect(() => {
@@ -352,10 +363,14 @@ export default function App() {
   }, [activeTab, isApkModalOpen, isPlacementModalOpen]);
 
   // Khi đăng nhập thành công: Nếu là Admin chuyển ngay đến Admin Dashboard, ngược lại vào Trang Chủ
-  const handleLoginSuccess = (authenticatedUser: User) => {
+  const handleLoginSuccess = (authenticatedUser: User, justRegistered = false) => {
     setUser(authenticatedUser);
     if (authenticatedUser.role === 'ROLE_ADMIN') {
       handleTabChange('admin', true);
+    } else if (justRegistered) {
+      handleTabChange('home', true);
+      setIsRegistrationPlacement(true);
+      setIsPlacementModalOpen(true);
     } else {
       handleTabChange(getTabFromPath(), true);
     }
@@ -551,6 +566,8 @@ export default function App() {
           {activeTab === 'home' && (
             <HomePage
               user={user}
+              isOffline={isOffline}
+              onOpenOfflineReview={handleOpenOfflineReview}
               onNavigate={handleTabChange}
               onOpenPlacement={() => setIsPlacementModalOpen(true)}
             />
@@ -559,6 +576,9 @@ export default function App() {
           {activeTab === 'grammar' && <GrammarPage />}
           {activeTab === 'kanji' && <KanjiPage />}
           {activeTab === 'roadmap' && <RoadmapPage
+            isOffline={isOffline}
+            reviewDestination={reviewDestination?.userId === user?.id ? reviewDestination : undefined}
+            onReviewDestinationOpened={clearReviewDestination}
             onOpenPlacement={() => setIsPlacementModalOpen(true)}
             placementDestination={openPlacementDestination && latestPlacement?.userId === user?.id ? latestPlacement : null}
             onPlacementDestinationOpened={handlePlacementDestinationOpened}
@@ -602,7 +622,11 @@ export default function App() {
       {/* MODAL THẨM ĐỊNH TRÌNH ĐỘ ĐẦU VÀO CÙNG AI SENSEI */}
       {isPlacementModalOpen && <AiPlacementModal
         isOpen={isPlacementModalOpen}
-        onClose={() => setIsPlacementModalOpen(false)}
+        fullscreen={isRegistrationPlacement}
+        onClose={() => {
+          setIsPlacementModalOpen(false);
+          setIsRegistrationPlacement(false);
+        }}
         user={user}
         onAssessmentComplete={(result) => {
           setLatestPlacement(result);

@@ -29,8 +29,8 @@ public class PlacementAssessmentController {
     enum Level { N5, N4, N3, N2, N1 }
     enum Category { alphabet, vocabulary, grammar, kanji, reading }
     enum Confidence { LOW, MODERATE, HIGH }
-    record SkillScore(@NotNull Category category, @Min(0) @Max(4) int correct, @Min(1) @Max(4) int total) {}
-    record LevelScore(@NotNull Level level, @Min(0) @Max(4) int correct, @Min(1) @Max(4) int total,
+    record SkillScore(@NotNull Category category, @Min(0) @Max(8) int correct, @Min(1) @Max(8) int total) {}
+    record LevelScore(@NotNull Level level, @Min(0) @Max(8) int correct, @Min(1) @Max(8) int total,
                       @NotNull @Size(min = 1, max = 5) List<@NotNull @Valid SkillScore> skills) {}
     record Candidate(@NotBlank @Size(max = 128) String id, @NotNull Level level,
                      @NotBlank @Size(max = 180) String stageTitle, @NotBlank @Size(max = 180) String title,
@@ -43,7 +43,7 @@ public class PlacementAssessmentController {
     record AssessmentRequest(
             @NotNull @Size(min = 1, max = 5) List<@NotNull @Valid LevelScore> levels,
             @NotNull @Size(min = 1, max = 200) List<@NotNull @Valid Candidate> candidates,
-            @Size(min = 1, max = 20) List<@NotNull @Valid Answer> answers) {
+            @Size(min = 1, max = 40) List<@NotNull @Valid Answer> answers) {
         AssessmentRequest(List<LevelScore> levels, List<Candidate> candidates) {
             this(levels, candidates, null);
         }
