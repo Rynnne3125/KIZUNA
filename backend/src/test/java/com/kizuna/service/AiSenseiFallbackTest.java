@@ -30,11 +30,13 @@ class AiSenseiFallbackTest {
         doReturn(gemini).when(service).sendGeminiGenerateContent(anyMap());
 
         var request = new AiSenseiEvaluateRequest();
-        request.setProvider(AiSenseiEvaluateRequest.Provider.QWEN);
         request.setMilestoneId("ms_minna_b01");
         request.setStudentInput("はじめまして。");
 
+        assertEquals(AiSenseiEvaluateRequest.Provider.QWEN, request.getProvider());
         assertEquals("GEMINI_LIVE", service.evaluateSenseiSentence(request, null).get("source"));
+        assertEquals("WHITELIST_FALLBACK", service.evaluateSenseiSentence(request, null).get("source"));
+        request.setProvider(null);
         assertEquals("WHITELIST_FALLBACK", service.evaluateSenseiSentence(request, null).get("source"));
         var order = inOrder(service);
         order.verify(service).sendQwenSensei(anyString(), anyMap());

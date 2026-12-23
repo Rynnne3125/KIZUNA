@@ -119,6 +119,9 @@ export function getRoadmapAccess(
   const orderedStages = [...stages].sort((left, right) =>
     JLPT_LEVELS.indexOf(left.jlptLevel ?? 'N5') - JLPT_LEVELS.indexOf(right.jlptLevel ?? 'N5') ||
     left.orderIndex - right.orderIndex || left.id.localeCompare(right.id));
+  const targetStageIndex = recommendedStageId
+    ? orderedStages.findIndex(stage => stage.id === recommendedStageId)
+    : -1;
   const milestonesByStage = new Map<string, Milestone[]>();
   for (const milestone of milestones) {
     const items = milestonesByStage.get(milestone.stageId);
@@ -129,13 +132,13 @@ export function getRoadmapAccess(
   let lastAccessibleStage: Stage | null = null;
   let previousLevel: PlacementLevel | undefined;
   let previousStageCompleted = false;
-  for (const stage of orderedStages) {
+  for (const [stageIdx, stage] of orderedStages.entries()) {
     const level = stage.jlptLevel ?? 'N5';
     const items = milestonesByStage.get(stage.id) ?? [];
     items.sort((left, right) => left.orderIndex - right.orderIndex || left.id.localeCompare(right.id));
     const stageEntryUnlocked = level === previousLevel ? previousStageCompleted : level === 'N5';
     for (const [index, item] of items.entries()) {
-      const unlockedByPlacement = passedLevels.includes(level) || stage.id === recommendedStageId;
+      const unlockedByPlacement = passedLevels.includes(level) || (targetStageIndex >= 0 && stageIdx <= targetStageIndex);
       if (unlockedByPlacement) placementUnlockedMilestoneIds.add(item.id);
       if (completed.has(item.id) || unlockedByPlacement || item.id === placementTarget?.milestone.id ||
           (index === 0 ? stageEntryUnlocked : completed.has(items[index - 1].id))) {
@@ -461,6 +464,7 @@ async function commitPlacement(result: PlacementAssessmentResult): Promise<Place
 
     transaction.update(userRef, {
       level: result.assignedLevel,
+      placementCompleted: true,
       placementVerified: result.answeredCount > 0,
       placementMethod: result.answeredCount > 0 ? 'ADAPTIVE_TEST' : 'BEGINNER_START',
       placementScore: result.percentage,
@@ -497,6 +501,7 @@ function publishPlacement(result: PlacementAssessmentResult) {
       localStorage.setItem('kizuna_user', JSON.stringify({
         ...currentUser,
         level: result.assignedLevel,
+        placementCompleted: true,
         placementVerified: result.answeredCount > 0,
         placementScore: result.percentage
       }));

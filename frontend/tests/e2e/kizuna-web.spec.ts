@@ -89,7 +89,8 @@ test.describe('KIZUNA Web E2E Flows', () => {
     }
 
     await expect(page.getByText('Trình độ ước tính N5')).toBeVisible();
-    await page.getByRole('button', { name: 'Xem lộ trình học tập' }).click();
+    await expect(page.getByRole('button', { name: /Làm lại bài test/i })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Vào học chặng tương ứng' }).click();
     await expect(page.getByText('CHẶNG 5', { exact: true })).toBeVisible();
     await expect(page.getByText('Đang học', { exact: true }).first()).toBeVisible();
     await page.getByText('Vào học', { exact: true }).first().click();
@@ -101,7 +102,7 @@ test.describe('KIZUNA Web E2E Flows', () => {
     await expect(page.getByText('Quay lại danh sách Mốc', { exact: false })).toBeVisible();
     await page.getByText('Quay lại danh sách Mốc', { exact: false }).click();
     await page.getByText('Quay lại danh sách Chặng', { exact: false }).click();
-    await expect(page.getByRole('button', { name: 'Làm lại bài test', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Làm lại bài test|Bắt đầu xếp lớp/ })).toHaveCount(0);
     await page.getByRole('link', { name: 'Trang chủ', exact: true }).first().click();
     await expect(page.getByText('Xếp lớp JLPT', { exact: true })).toHaveCount(0);
   });

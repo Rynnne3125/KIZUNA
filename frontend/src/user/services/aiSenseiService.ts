@@ -104,7 +104,7 @@ function evaluateLocally(params: {
   } else if (passed) {
     feedbackParts.push('Tuyệt vời! Câu trả lời lịch sự, đúng bối cảnh tình huống.');
     if (matchedWhitelistTerms.length > 0) {
-      feedbackParts.push(`Đã áp dụng chuẩn từ Whitelist: ${matchedWhitelistTerms.slice(0, 3).join(', ')}.`);
+      feedbackParts.push(`Đã áp dụng tốt từ vựng bài học: ${matchedWhitelistTerms.slice(0, 3).join(', ')}.`);
     }
   } else {
     feedbackParts.push('Câu viết cần chỉnh sửa thêm.');
@@ -177,17 +177,19 @@ export const aiSenseiService = {
       throw new Error('Tính năng chấm viết câu AI Sensei Quest 4 hiện đang tạm tắt bởi Quản trị viên.');
     }
 
+    const provider = params.provider ?? 'QWEN';
+    const requestBody = { ...params, provider };
     const endpoint = `${API_BASE_URL}/api/v1/ai/sensei/evaluate`;
     // The local development proxy can still reach Ollama when the machine has no Internet.
-    const localQwen = import.meta.env.DEV && params.provider === 'QWEN' && !API_BASE_URL &&
+    const localQwen = import.meta.env.DEV && provider === 'QWEN' && !API_BASE_URL &&
       ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
     if (typeof navigator !== 'undefined' && (navigator.onLine !== false || localQwen)) {
       try {
         const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(params),
-          signal: AbortSignal.timeout(params.provider === 'QWEN' ? 80000 : 20000)
+          body: JSON.stringify(requestBody),
+          signal: AbortSignal.timeout(provider === 'QWEN' ? 80000 : 20000)
         });
         if (res.status === 503) {
           const errJson = await res.json().catch(() => null);

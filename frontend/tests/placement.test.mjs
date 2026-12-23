@@ -272,5 +272,35 @@ test('keeps existing result compatibility, local profile metadata and question a
   const result = await placementService.evaluatePlacement('profile', screening, {}, []);
   assert.equal((await placementService.savePlacementResult(result)).status, 'synced');
   assert.equal(JSON.parse(local.get('kizuna_user')).placementVerified, false);
+  assert.equal(JSON.parse(local.get('kizuna_user')).placementCompleted, true);
   assert.equal(await placementService.checkUserPlacementStatus(''), null);
+});
+
+test('unlocks all preceding stages up to the recommended stage for review', () => {
+  const partialCatalog = {
+    stages: [
+      { id: 's1', orderIndex: 1, title: 'Chặng 1', jlptLevel: 'N5' },
+      { id: 's2', orderIndex: 2, title: 'Chặng 2', jlptLevel: 'N5' },
+      { id: 's3', orderIndex: 3, title: 'Chặng 3', jlptLevel: 'N5' },
+      { id: 's4', orderIndex: 4, title: 'Chặng 4', jlptLevel: 'N5' }
+    ],
+    milestones: [
+      { id: 'm1', stageId: 's1', orderIndex: 1, title: 'Bài 1' },
+      { id: 'm2', stageId: 's1', orderIndex: 2, title: 'Bài 2' },
+      { id: 'm3', stageId: 's2', orderIndex: 1, title: 'Bài 3' },
+      { id: 'm4', stageId: 's3', orderIndex: 1, title: 'Bài 4' },
+      { id: 'm5', stageId: 's4', orderIndex: 1, title: 'Bài 5' }
+    ]
+  };
+  const partialPlacement = {
+    assignedLevel: 'Tân binh',
+    passedLevels: [],
+    recommendedLearningLevel: 'N5',
+    recommendedStageId: 's3',
+    recommendedMilestoneId: 'm4',
+    answeredCount: 8
+  };
+  const access = getRoadmapAccess(partialCatalog.stages, partialCatalog.milestones, [], partialPlacement);
+  assert.deepEqual([...access.unlockedMilestoneIds].sort(), ['m1', 'm2', 'm3', 'm4']);
+  assert.ok(!access.unlockedMilestoneIds.has('m5'));
 });

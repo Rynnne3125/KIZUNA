@@ -203,15 +203,14 @@ export const RoadmapPage: React.FC<RoadmapPageProps> = ({
     if (!placementDestination || loading) return;
     const destinationAccess = getRoadmapAccess(stages, milestones.filter(m => m.isActive !== false && (m as any).active !== false),
       userProgress?.completedMilestones ?? [], placementDestination);
-    const suggested = placementDestination.aiAssessment && destinationAccess.placementTarget;
-    const stage = suggested?.stage ?? destinationAccess.lastAccessibleStage;
+    const stage = destinationAccess.placementTarget?.stage ?? destinationAccess.lastAccessibleStage;
     if (!stage) return;
     setPlacement(placementDestination);
     setOfflineReview(undefined);
     setSelectedLevel(stage.jlptLevel ?? 'N5');
     setSelectedStage(stage);
-    setSelectedMilestone(suggested?.milestone ?? null);
-    setViewMode(suggested ? 'LESSON' : 'MILESTONES');
+    setSelectedMilestone(null);
+    setViewMode('MILESTONES');
     onPlacementDestinationOpened?.();
   }, [placementDestination, loading, stages, milestones, userProgress?.completedMilestones, onPlacementDestinationOpened]);
 
@@ -393,9 +392,11 @@ export const RoadmapPage: React.FC<RoadmapPageProps> = ({
                 Bài học đề xuất
               </button>
             )}
-            {onOpenPlacement && <button type="button" onClick={onOpenPlacement} className="rounded-xl border border-emerald-600 px-4 py-2 text-sm font-bold text-emerald-700 dark:text-emerald-300">
-              {placement ? 'Làm lại bài test' : 'Bắt đầu xếp lớp'}
-            </button>}
+            {onOpenPlacement && !placement && !currentUser.placementCompleted && !currentUser.placementVerified && (
+              <button type="button" onClick={onOpenPlacement} className="rounded-xl border border-emerald-600 px-4 py-2 text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                Bắt đầu xếp lớp
+              </button>
+            )}
             {placement && access.lastAccessibleStage && <button type="button" onClick={() => {
               const stage = access.lastAccessibleStage!;
               setSelectedLevel(stage.jlptLevel ?? 'N5');

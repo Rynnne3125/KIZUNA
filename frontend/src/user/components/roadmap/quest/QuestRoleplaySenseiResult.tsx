@@ -55,25 +55,7 @@ export const QuestRoleplaySenseiResult: React.FC<QuestRoleplaySenseiResultProps>
         >
           {dialoguePassed ? 'Đạt chuẩn' : 'Cần cải thiện'}
         </span>
-        <span
-          style={{
-            fontSize: 10.5,
-            padding: '2px 8px',
-            borderRadius: 999,
-            backgroundColor: senseiResult.source === 'GEMINI_LIVE' ? '#dbeafe' : '#e2e8f0',
-            color: senseiResult.source === 'GEMINI_LIVE' ? '#1e40af' : '#334155',
-            fontWeight: 800
-          }}
-        >
-          {senseiResult.source === 'GEMINI_LIVE' ? 'Gemini Live API'
-            : senseiResult.source === 'OLLAMA_QWEN' ? 'Qwen · Ollama'
-              : senseiResult.source === 'LOCAL_CLIENT' ? 'Chấm dự phòng trên trình duyệt'
-                : 'Kiểm tra Whitelist (Fallback)'}
-        </span>
       </div>
-      <span style={{ fontSize: 11, opacity: 0.75, fontFamily: 'monospace' }}>
-        {senseiResult.model} • {senseiResult.latencyMs}ms
-      </span>
     </div>
 
     <div style={{ fontWeight: 700, lineHeight: 1.5, marginBottom: 8 }}>{senseiResult.pedagogicalFeedback}</div>

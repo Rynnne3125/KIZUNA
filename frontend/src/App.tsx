@@ -149,7 +149,7 @@ export default function App() {
     }
   }, [isOffline, user?.id, syncAllOfflineData]);
 
-  // Đồng bộ quyền mới nhất từ Firestore khi mở ứng dụng (đẩy dữ liệu offline lên trước rồi mới đọc về)
+  // Kiểm tra redirect đăng nhập Google nếu có và đồng bộ quyền mới nhất từ Firestore
   useEffect(() => {
     authService.initGoogleAuthNative();
     authService.checkRedirectResult().then(redirected => {
@@ -157,6 +157,9 @@ export default function App() {
         setUser(redirected);
         if (redirected.role === 'ROLE_ADMIN') {
           setActiveTab('admin');
+        } else if (!redirected.placementCompleted) {
+          setIsRegistrationPlacement(true);
+          setIsPlacementModalOpen(true);
         }
       }
     });
@@ -344,13 +347,13 @@ export default function App() {
     };
   }, [activeTab, isApkModalOpen, isPlacementModalOpen]);
 
-  // Khi đăng nhập thành công: Nếu là Admin chuyển ngay đến Admin Dashboard, ngược lại vào Trang Chủ
-  const handleLoginSuccess = (authenticatedUser: User, justRegistered = false) => {
+  // Khi đăng nhập thành công: Nếu là Admin chuyển ngay đến Admin Dashboard,
+  // ngược lại kiểm tra bài test xếp lớp 1 lần duy nhất (đăng ký mới hoặc Google chưa từng làm).
+  const handleLoginSuccess = (authenticatedUser: User, justRegistered = false, fromGoogle = false) => {
     setUser(authenticatedUser);
     if (authenticatedUser.role === 'ROLE_ADMIN') {
       handleTabChange('admin', true);
-    } else if (justRegistered) {
-      handleTabChange('home', true);
+    } else if ((justRegistered || fromGoogle) && !authenticatedUser.placementCompleted) {
       setIsRegistrationPlacement(true);
       setIsPlacementModalOpen(true);
     } else {
@@ -363,8 +366,27 @@ export default function App() {
     soundService.stop();
     authService.logout();
     setUser(null);
+    setIsPlacementModalOpen(false);
+    setIsRegistrationPlacement(false);
+    setOpenPlacementDestination(false);
+    setLatestPlacement(null);
     handleTabChange('home', true);
   };
+
+  const hasCompletedPlacement = Boolean(
+    user && (user.placementCompleted || user.placementVerified || latestPlacement?.userId === user.id)
+  );
+  const requiresMandatoryPlacement = Boolean(
+    user &&
+    user.role !== 'ROLE_ADMIN' &&
+    !hasCompletedPlacement &&
+    (isRegistrationPlacement || user.placementCompleted === false)
+  );
+
+  const handleOpenPlacementModal = useCallback(() => {
+    if (!user || user.role === 'ROLE_ADMIN' || hasCompletedPlacement) return;
+    setIsPlacementModalOpen(true);
+  }, [user, hasCompletedPlacement]);
 
   // 1. Nếu chưa đăng nhập hoặc phiên đã hết hạn, hiển thị LoginPage (vẫn giữ thông báo mất mạng nếu đang offline)
   if (!user) {
@@ -385,6 +407,41 @@ export default function App() {
         user={user}
         onLogout={handleLogout}
       />
+    );
+  }
+
+  // 2.2. Bài kiểm tra xếp lớp bắt buộc 1 lần duy nhất trước khi vào Trang chủ (đăng ký mới / Google lần đầu)
+  if (requiresMandatoryPlacement || (isRegistrationPlacement && isPlacementModalOpen && user.role !== 'ROLE_ADMIN')) {
+    return (
+      <div className={isDark ? 'dark' : ''}>
+        <AiPlacementModal
+          isOpen={true}
+          fullscreen={true}
+          mandatory={true}
+          onClose={() => {
+            setIsPlacementModalOpen(false);
+            setIsRegistrationPlacement(false);
+          }}
+          onLogout={handleLogout}
+          user={user}
+          onAssessmentComplete={(result) => {
+            setLatestPlacement(result);
+            setUser(current => current ? {
+              ...current,
+              level: result.assignedLevel,
+              placementCompleted: true,
+              placementVerified: result.answeredCount > 0,
+              placementScore: result.percentage
+            } : current);
+          }}
+          onNavigateToRoadmap={() => {
+            setOpenPlacementDestination(true);
+            setIsPlacementModalOpen(false);
+            setIsRegistrationPlacement(false);
+            handleTabChange('roadmap', true);
+          }}
+        />
+      </div>
     );
   }
 
@@ -554,7 +611,7 @@ export default function App() {
               isOffline={isOffline}
               onOpenOfflineReview={handleOpenOfflineReview}
               onNavigate={handleTabChange}
-              onOpenPlacement={() => setIsPlacementModalOpen(true)}
+              onOpenPlacement={!hasCompletedPlacement ? handleOpenPlacementModal : undefined}
             />
           )}
           {activeTab === 'vocab' && <VocabPage />}
@@ -564,7 +621,7 @@ export default function App() {
             isOffline={isOffline}
             reviewDestination={reviewDestination?.userId === user?.id ? reviewDestination : undefined}
             onReviewDestinationOpened={clearReviewDestination}
-            onOpenPlacement={() => setIsPlacementModalOpen(true)}
+            onOpenPlacement={!hasCompletedPlacement ? handleOpenPlacementModal : undefined}
             placementDestination={openPlacementDestination && latestPlacement?.userId === user?.id ? latestPlacement : null}
             onPlacementDestinationOpened={handlePlacementDestinationOpened}
           />}
@@ -604,7 +661,7 @@ export default function App() {
         />
       )}
 
-      {/* MODAL THẨM ĐỊNH TRÌNH ĐỘ ĐẦU VÀO CÙNG AI SENSEI */}
+      {/* MODAL THẨM ĐỊNH TRÌNH ĐỘ ĐẦU VÀO (CHỈ HIỂN THỊ 1 LẦN MỖI TÀI KHOẢN) */}
       {isPlacementModalOpen && <AiPlacementModal
         isOpen={isPlacementModalOpen}
         fullscreen={isRegistrationPlacement}
@@ -618,6 +675,7 @@ export default function App() {
           setUser(current => current ? {
               ...current,
               level: result.assignedLevel,
+              placementCompleted: true,
               placementVerified: result.answeredCount > 0,
               placementScore: result.percentage
             } : current);

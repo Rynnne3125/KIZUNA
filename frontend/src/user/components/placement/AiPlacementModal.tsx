@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { saveReviewMistakes } from '../../services/offlineReviewHistory';
 import { 
   Sparkles, 
@@ -9,13 +9,13 @@ import {
   Check, 
   X, 
   ChevronRight, 
-  RotateCcw, 
   Brain, 
   ShieldCheck, 
   GraduationCap, 
   MapPin, 
   ArrowLeft,
-  AlertTriangle
+  Clock,
+  LogOut
 } from 'lucide-react';
 import { 
   SCREENING_QUESTIONS, 
@@ -39,18 +39,23 @@ import { PlacementStudySurvey } from './PlacementStudySurvey';
 interface AiPlacementModalProps {
   isOpen: boolean;
   fullscreen?: boolean;
+  mandatory?: boolean;
   onClose: () => void;
+  onLogout?: () => void;
   user: User | null;
   onAssessmentComplete: (result: PlacementAssessmentResult) => void;
   onNavigateToRoadmap?: () => void;
 }
 
 type ModalStep = 'SCREENING' | 'QUIZ' | 'EVALUATING' | 'RESULT';
+const AUTO_ADVANCE_SECONDS = 5;
 
 export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
   isOpen,
   fullscreen = false,
+  mandatory = false,
   onClose,
+  onLogout,
   user,
   onAssessmentComplete,
   onNavigateToRoadmap
@@ -74,12 +79,14 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
   const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
   const [selectedOption, setSelectedOption] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
   const [showAnswerFeedback, setShowAnswerFeedback] = useState<boolean>(false);
+  const [autoAdvanceSeconds, setAutoAdvanceSeconds] = useState<number | null>(null);
   const [testedQuestionsHistory, setTestedQuestionsHistory] = useState<DiagnosticQuestion[]>([]);
 
   const [assessmentResult, setAssessmentResult] = useState<PlacementAssessmentResult | null>(null);
   const [syncPending, setSyncPending] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [roadmapError, setRoadmapError] = useState<string | null>(null);
+  const handleNextQuestionRef = useRef<() => Promise<void>>(async () => {});
 
   const startQuiz = () => {
     const startLevel = JLPT_LEVELS[0];
@@ -124,7 +131,8 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
   };
 
   // Chuyển sang câu hỏi tiếp theo hoặc kết thúc chặng
-  const handleNextQuestion = async () => {
+  const handleNextQuestion = useCallback(async () => {
+    setAutoAdvanceSeconds(null);
     setShowAnswerFeedback(false);
     setSelectedOption(null);
 
@@ -154,7 +162,29 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
     }
 
     await finishAssessment();
-  };
+  }, [currentQuestionIndex, questionsPool, userAnswers, activeStageLevel, activeSetId]);
+
+  handleNextQuestionRef.current = handleNextQuestion;
+
+  useEffect(() => {
+    if (!isOpen || currentStep !== 'QUIZ' || !showAnswerFeedback) {
+      setAutoAdvanceSeconds(null);
+      return;
+    }
+    setAutoAdvanceSeconds(AUTO_ADVANCE_SECONDS);
+    let remaining = AUTO_ADVANCE_SECONDS;
+    const timer = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        window.clearInterval(timer);
+        setAutoAdvanceSeconds(0);
+        void handleNextQuestionRef.current();
+      } else {
+        setAutoAdvanceSeconds(remaining);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isOpen, currentStep, showAnswerFeedback, currentQuestionIndex, activeStageLevel]);
 
   const finishAssessment = async (
     questions = testedQuestionsHistory,
@@ -185,64 +215,74 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
     }
   };
 
-  // Làm lại bài kiểm tra với một bộ đề ngẫu nhiên mới để tạo lại lộ trình
-  const handleRetake = () => {
-    setCurrentStep('SCREENING');
-    setScreeningSubStep(1);
-    setSkipQuiz(false);
-    setScreening(previous => ({ ...previous, goal: null }));
-    setUserAnswers({});
-    setSelectedOption(null);
-    setShowAnswerFeedback(false);
-    setAssessmentResult(null);
-    setRoadmapError(null);
-  };
-
   if (!isOpen) return null;
 
   const passedLevels = assessmentResult ? getPassedPlacementLevels(assessmentResult) : [];
   const surveySteps = skipQuiz ? 3 : 4;
   const displayedSurveyStep = skipQuiz && screeningSubStep > 2 ? screeningSubStep - 1 : screeningSubStep;
+  const showCloseButton = !mandatory || currentStep === 'RESULT';
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Bài trắc nghiệm trình độ"
-      className={`fixed inset-0 z-50 overflow-y-auto ${fullscreen ? 'bg-white' : 'flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm sm:p-6'}`}>
-      <div className={`relative mx-auto w-full bg-white ${fullscreen ? 'min-h-full max-w-3xl py-4' : 'my-auto max-w-2xl overflow-hidden rounded-3xl border border-emerald-100 shadow-2xl'}`}>
-        <header className="border-b border-emerald-100 px-6 py-4 pr-16 text-xl font-extrabold text-slate-900 sm:px-8 sm:pr-16">
-          Bài trắc nghiệm trình độ
+      className={`fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 sm:p-6 ${
+        fullscreen
+          ? 'bg-[#f7f9f6] kanji-paper-bg dark:bg-slate-950'
+          : 'bg-slate-900/70 backdrop-blur-sm'
+      }`}>
+      <div className="relative mx-auto my-auto w-full max-w-2xl overflow-hidden rounded-3xl border border-emerald-100 bg-white shadow-2xl shadow-emerald-950/10 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/40">
+        <header className="flex items-center justify-between gap-3 border-b border-emerald-100 bg-emerald-50/50 px-6 py-4 dark:border-slate-800 dark:bg-slate-800/50 sm:px-8">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white font-black text-sm">
+              絆
+            </span>
+            <h1 className="truncate text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+              Bài trắc nghiệm trình độ
+            </h1>
+          </div>
+          {mandatory && currentStep !== 'RESULT' && onLogout ? (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Đăng xuất</span>
+            </button>
+          ) : showCloseButton ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Đóng bài trắc nghiệm"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition-all hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          ) : null}
         </header>
-        
-        {/* Nút đóng */}
-        <button 
-          onClick={onClose} aria-label="Đóng bài trắc nghiệm"
-          className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-all cursor-pointer"
-        >
-          <X className="w-5 h-5" />
-        </button>
 
         {/* ========================================================
             BƯỚC 1: KHẢO SÁT TIỀN TRẮC NGHIỆM (SCREENING SURVEY)
         ======================================================== */}
         {currentStep === 'SCREENING' && (
           <div className="p-6 sm:p-8">
-            <div className="flex items-center gap-2 text-emerald-600 font-bold text-xs uppercase tracking-wider mb-2">
+            <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold text-xs uppercase tracking-wider mb-2">
               <Compass className="w-4 h-4" />
               <span>Khảo Sát Định Hướng Học Viên • Bước {displayedSurveyStep}/{surveySteps}</span>
             </div>
             
-            <div className="w-full h-1.5 bg-slate-100 rounded-full mb-6 overflow-hidden">
+            <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full mb-6 overflow-hidden">
               <div 
-                className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                className="h-full bg-emerald-600 rounded-full transition-all duration-300"
                 style={{ width: `${(displayedSurveyStep / surveySteps) * 100}%` }}
               />
             </div>
 
             {screeningSubStep === 1 && (
               <div className="space-y-4">
-                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
                   {SCREENING_QUESTIONS.background.title}
                 </h2>
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
                   {SCREENING_QUESTIONS.background.subtitle}
                 </p>
 
@@ -255,25 +295,25 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                         onClick={() => setScreening(prev => ({ ...prev, studyBackground: opt.value }))}
                         className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-start gap-4 ${
                           isSelected 
-                            ? 'border-emerald-500 bg-emerald-50/50 shadow-xs' 
-                            : 'border-slate-100 hover:border-slate-200 bg-white'
+                            ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/40 shadow-xs' 
+                            : 'border-slate-100 hover:border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-800/50 dark:hover:border-slate-700'
                         }`}
                       >
                         <div className={`w-5 h-5 rounded-full border-2 mt-0.5 flex items-center justify-center shrink-0 ${
-                          isSelected ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300'
+                          isSelected ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 dark:border-slate-600'
                         }`}>
                           {isSelected && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
                         </div>
                         <div className="flex-1">
                           <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <span className="font-bold text-slate-800 text-sm sm:text-base">
+                            <span className="font-bold text-slate-800 dark:text-slate-100 text-sm sm:text-base">
                               {opt.label}
                             </span>
-                            <span className="text-[11px] px-2 py-0.5 rounded-md font-semibold bg-slate-100 text-slate-600">
+                            <span className="text-[11px] px-2 py-0.5 rounded-md font-semibold bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
                               {opt.badge}
                             </span>
                           </div>
-                          <p className="text-xs text-slate-500 mt-1">{opt.desc}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{opt.desc}</p>
                         </div>
                       </div>
                     );
@@ -281,9 +321,9 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                 </div>
 
                 {screening.studyBackground === 'never' && (
-                  <div className="bg-amber-50 border border-amber-200/80 rounded-2xl p-4 flex items-center justify-between gap-3 text-xs sm:text-sm text-amber-900">
+                  <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800 rounded-2xl p-4 flex items-center justify-between gap-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
                     <div className="flex items-center gap-2">
-                      <GraduationCap className="w-5 h-5 text-amber-600 shrink-0" />
+                      <GraduationCap className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
                       <span>Bạn chưa từng học bảng chữ cái? Có thể vào thẳng bài học Mốc 1 mà không cần thi.</span>
                     </div>
                     <button
@@ -315,10 +355,10 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
 
             {screeningSubStep === 2 && (
               <div className="space-y-4">
-                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
                   {SCREENING_QUESTIONS.certificate.title}
                 </h2>
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
                   {SCREENING_QUESTIONS.certificate.subtitle}
                 </p>
 
@@ -331,20 +371,20 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                         onClick={() => setScreening(prev => ({ ...prev, certificate: opt.value }))}
                         className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-start gap-4 ${
                           isSelected 
-                            ? 'border-emerald-500 bg-emerald-50/50 shadow-xs' 
-                            : 'border-slate-100 hover:border-slate-200 bg-white'
+                            ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/40 shadow-xs' 
+                            : 'border-slate-100 hover:border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-800/50 dark:hover:border-slate-700'
                         }`}
                       >
                         <div className={`w-5 h-5 rounded-full border-2 mt-0.5 flex items-center justify-center shrink-0 ${
-                          isSelected ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300'
+                          isSelected ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 dark:border-slate-600'
                         }`}>
                           {isSelected && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
                         </div>
                         <div className="flex-1">
-                          <span className="font-bold text-slate-800 text-sm sm:text-base block">
+                          <span className="font-bold text-slate-800 dark:text-slate-100 text-sm sm:text-base block">
                             {opt.label}
                           </span>
-                          <p className="text-xs text-slate-500 mt-1">{opt.desc}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{opt.desc}</p>
                         </div>
                       </div>
                     );
@@ -354,7 +394,7 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                 <div className="flex items-center justify-between pt-4">
                   <button
                     onClick={() => setScreeningSubStep(1)}
-                    className="flex items-center gap-1.5 px-4 py-2.5 text-slate-600 hover:text-slate-900 font-bold text-sm cursor-pointer"
+                    className="flex items-center gap-1.5 px-4 py-2.5 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white font-bold text-sm cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     <span>Quay lại</span>
@@ -380,10 +420,10 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
 
             {screeningSubStep === 4 && (
               <div className="space-y-4">
-                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
                   {SCREENING_QUESTIONS.goal.title}
                 </h2>
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
                   {SCREENING_QUESTIONS.goal.subtitle}
                 </p>
 
@@ -398,20 +438,20 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                         onClick={() => setScreening(prev => ({ ...prev, goal: opt.value }))}
                         className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-start gap-4 text-left ${
                           isSelected 
-                            ? 'border-emerald-500 bg-emerald-50/50 shadow-xs' 
-                            : 'border-slate-100 hover:border-slate-200 bg-white'
+                            ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/40 shadow-xs' 
+                            : 'border-slate-100 hover:border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-800/50 dark:hover:border-slate-700'
                         }`}
                       >
                         <div className={`w-5 h-5 rounded-full border-2 mt-0.5 flex items-center justify-center shrink-0 ${
-                          isSelected ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300'
+                          isSelected ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 dark:border-slate-600'
                         }`}>
                           {isSelected && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
                         </div>
                         <div className="flex-1">
-                          <span className="font-bold text-slate-800 text-sm sm:text-base block">
+                          <span className="font-bold text-slate-800 dark:text-slate-100 text-sm sm:text-base block">
                             {opt.label}
                           </span>
-                          <p className="text-xs text-slate-500 mt-1">{opt.desc}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{opt.desc}</p>
                         </div>
                       </button>
                     );
@@ -421,7 +461,7 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                 <div className="flex items-center justify-between pt-4">
                   <button
                     onClick={() => setScreeningSubStep(3)}
-                    className="flex items-center gap-1.5 px-4 py-2.5 text-slate-600 hover:text-slate-900 font-bold text-sm cursor-pointer"
+                    className="flex items-center gap-1.5 px-4 py-2.5 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white font-bold text-sm cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     <span>Quay lại</span>
@@ -446,18 +486,18 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
         {currentStep === 'QUIZ' && questionsPool[currentQuestionIndex] && (
           <div className="p-6 sm:p-8">
             <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-              <div className="inline-flex items-center gap-2 bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full text-xs font-bold">
-                <Brain className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Tầng {activeStageLevel} • Bộ đề #{activeSetId.toString().padStart(2, '0')}</span>
+              <div className="inline-flex items-center gap-2 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-3 py-1 rounded-full text-xs font-bold">
+                <Brain className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Cấp độ {activeStageLevel}</span>
               </div>
-              <div className="text-xs font-extrabold text-slate-500">
+              <div className="text-xs font-extrabold text-slate-500 dark:text-slate-400">
                 Câu {currentQuestionIndex + 1} / {questionsPool.length}
               </div>
             </div>
 
-            <div className="w-full h-1.5 bg-slate-100 rounded-full mb-6 overflow-hidden">
+            <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full mb-6 overflow-hidden">
               <div 
-                className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                className="h-full bg-emerald-600 rounded-full transition-all duration-300"
                 style={{ width: `${((currentQuestionIndex + 1) / questionsPool.length) * 100}%` }}
               />
             </div>
@@ -468,10 +508,10 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
               const context = question.contextJp ?? contextLines.join('\n');
 
               return (
-                <div className="mb-6 space-y-3">
-                  <h3 className="text-base font-bold text-emerald-700">{instruction}</h3>
+                <div className="mb-6 space-y-3 text-center">
+                  <h3 className="text-base sm:text-lg font-bold text-emerald-700 dark:text-emerald-400">{instruction}</h3>
                   {context && (
-                    <div lang="ja" className="whitespace-pre-line p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200/90 text-lg sm:text-xl font-extrabold text-slate-900 leading-relaxed">
+                    <div lang="ja" className="font-jp-sans whitespace-pre-line p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/90 dark:border-slate-700 text-lg sm:text-2xl font-bold text-slate-900 dark:text-white leading-relaxed">
                       {context}
                     </div>
                   )}
@@ -484,17 +524,17 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                 const isSelected = selectedOption === opt.key;
                 const isCorrect = questionsPool[currentQuestionIndex].correctAnswer === opt.key;
                 
-                let btnStyle = 'border-slate-200 hover:border-emerald-300 bg-white text-slate-800';
+                let btnStyle = 'border-slate-200 hover:border-emerald-300 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100 dark:hover:border-emerald-500';
                 if (showAnswerFeedback) {
                   if (isCorrect) {
-                    btnStyle = 'border-emerald-500 bg-emerald-50 text-emerald-900 font-bold';
+                    btnStyle = 'border-emerald-500 bg-emerald-50 text-emerald-900 font-bold dark:bg-emerald-950/60 dark:text-emerald-200';
                   } else if (isSelected && !isCorrect) {
-                    btnStyle = 'border-rose-400 bg-rose-50 text-rose-900';
+                    btnStyle = 'border-rose-400 bg-rose-50 text-rose-900 dark:bg-rose-950/50 dark:text-rose-200';
                   } else {
-                    btnStyle = 'border-slate-100 bg-slate-50 text-slate-400 opacity-60';
+                    btnStyle = 'border-slate-100 bg-slate-50 text-slate-400 opacity-60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-500';
                   }
                 } else if (isSelected) {
-                  btnStyle = 'border-emerald-600 bg-emerald-50/60 text-emerald-900 font-bold shadow-xs';
+                  btnStyle = 'border-emerald-600 bg-emerald-50/70 text-emerald-900 font-bold shadow-xs dark:border-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-100';
                 }
 
                 return (
@@ -502,13 +542,13 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                     key={opt.key}
                     disabled={showAnswerFeedback}
                     onClick={() => handleSelectOption(opt.key)}
-                    className={`w-full p-4 rounded-2xl border-2 text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${btnStyle}`}
+                    className={`w-full p-4 rounded-2xl border-2 text-left transition-all flex items-center justify-between gap-3 cursor-pointer disabled:cursor-default ${btnStyle}`}
                   >
                     <div className="flex items-center gap-3">
                       <span className={`w-7 h-7 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
                         isSelected 
                           ? 'bg-emerald-600 text-white' 
-                          : 'bg-slate-100 text-slate-600'
+                          : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
                       }`}>
                         {opt.key}
                       </span>
@@ -516,7 +556,7 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                     </div>
 
                     {showAnswerFeedback && isCorrect && (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     )}
                   </button>
                 );
@@ -524,14 +564,30 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
             </div>
 
             {showAnswerFeedback && (
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 mb-6 text-xs sm:text-sm text-slate-700 space-y-1">
-                <div className="font-bold flex items-center gap-1.5 text-emerald-800">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Giải thích đáp án</span>
+              <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 mb-6 text-xs sm:text-sm text-slate-700 dark:text-slate-200 space-y-2.5">
+                <div className="font-bold flex items-center justify-between gap-2 text-emerald-800 dark:text-emerald-300 flex-wrap">
+                  <span className="flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>Giải thích đáp án</span>
+                  </span>
+                  {autoAdvanceSeconds !== null && (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 dark:text-slate-400">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Tự chuyển sau {autoAdvanceSeconds}s</span>
+                    </span>
+                  )}
                 </div>
-                <p className="text-slate-600">
+                <p className="text-slate-600 dark:text-slate-300">
                   {questionsPool[currentQuestionIndex].explanationVi}
                 </p>
+                {autoAdvanceSeconds !== null && (
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all duration-1000 ease-linear"
+                      style={{ width: `${(autoAdvanceSeconds / AUTO_ADVANCE_SECONDS) * 100}%` }}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -540,13 +596,13 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                 <button
                   disabled={!selectedOption}
                   onClick={handleConfirmAnswer}
-                  className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-2xl text-sm transition-all shadow-md shadow-emerald-600/20 cursor-pointer disabled:cursor-not-allowed"
+                  className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 text-white font-bold rounded-2xl text-sm transition-all shadow-md shadow-emerald-600/20 cursor-pointer disabled:cursor-not-allowed"
                 >
                   Kiểm tra đáp án
                 </button>
               ) : (
                 <button
-                  onClick={handleNextQuestion}
+                  onClick={() => void handleNextQuestion()}
                   className="flex items-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl text-sm transition-all shadow-md shadow-emerald-600/20 cursor-pointer"
                 >
                   <span>
@@ -564,20 +620,20 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
         ======================================================== */}
         {currentStep === 'EVALUATING' && (
           <div className="p-12 text-center space-y-4">
-            <div className="w-16 h-16 mx-auto rounded-3xl bg-emerald-50 border border-emerald-200 flex items-center justify-center animate-pulse">
-              <Brain className="w-8 h-8 text-emerald-600" />
+            <div className="w-16 h-16 mx-auto rounded-3xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center animate-pulse">
+              <Brain className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
             </div>
-            <h3 className="text-xl font-bold text-slate-900">
+            <h3 className="text-xl font-bold text-slate-900 dark:text-white">
               {roadmapError ? 'Chưa thể lưu lộ trình' : 'Đang chấm điểm và chọn chặng học…'}
             </h3>
-            <p className="text-xs sm:text-sm text-slate-500 max-w-sm mx-auto">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
               {roadmapError ?? 'Đang đối chiếu kết quả với các chặng học trong cơ sở dữ liệu.'}
             </p>
             {roadmapError && (
               <button
                 onClick={() => void finishAssessment()}
                 disabled={isSaving}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-bold"
+                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold cursor-pointer"
               >
                 Thử lại
               </button>
@@ -591,67 +647,61 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
         {currentStep === 'RESULT' && assessmentResult && (
           <div className="p-6 sm:p-8 space-y-5">
             
-            <div className="text-center bg-radial from-emerald-500/10 via-emerald-50/50 to-white rounded-3xl p-6 border border-emerald-100">
-              <div className="inline-flex items-center gap-2 bg-emerald-100 text-emerald-800 border border-emerald-200 px-3.5 py-1 rounded-full text-xs font-extrabold mb-3">
-                <Award className="w-4 h-4 text-emerald-600" />
-                <span>{assessmentResult.answeredCount > 0
-                  ? `KẾT QUẢ XẾP LỚP • BỘ ĐỀ #${(assessmentResult.questionSetId || activeSetId).toString().padStart(2, '0')}`
-                  : 'LỘ TRÌNH NHẬP MÔN'}</span>
+            <div className="text-center bg-emerald-50/70 dark:bg-emerald-950/30 rounded-3xl p-6 border border-emerald-100 dark:border-emerald-900">
+              <div className="inline-flex items-center gap-2 bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 px-3.5 py-1 rounded-full text-xs font-extrabold mb-3">
+                <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>{assessmentResult.answeredCount > 0 ? 'KẾT QUẢ XẾP LỚP' : 'LỘ TRÌNH NHẬP MÔN'}</span>
               </div>
-              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
                 {assessmentResult.levelTitle}
               </h2>
               {assessmentResult.answeredCount > 0 && (
-                <div className="flex items-center justify-center gap-4 mt-3 text-xs sm:text-sm font-semibold text-slate-600">
-                  <span>Tỷ lệ chính xác: <strong className="text-emerald-700 font-extrabold">{assessmentResult.percentage}%</strong></span>
+                <div className="flex items-center justify-center gap-4 mt-3 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300">
+                  <span>Tỷ lệ chính xác: <strong className="text-emerald-700 dark:text-emerald-400 font-extrabold">{assessmentResult.percentage}%</strong></span>
                   <span>•</span>
                   <span>Đúng {assessmentResult.correctCount}/{assessmentResult.answeredCount} câu</span>
                 </div>
               )}
               {assessmentResult.aiAssessment && (
-                <p className="mt-2 text-sm text-slate-600">
-                  Độ tin cậy theo Gemini · {PLACEMENT_CONFIDENCE_LABELS[assessmentResult.aiAssessment.confidence]}
+                <p className="mt-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                  Độ phù hợp đề xuất: <strong className="text-slate-800 dark:text-slate-100">{PLACEMENT_CONFIDENCE_LABELS[assessmentResult.aiAssessment.confidence]}</strong>
                 </p>
               )}
               {syncPending && (
-                <p role="status" className="mt-2 text-sm text-amber-700">Đã lưu trên thiết bị, đang chờ đồng bộ.</p>
+                <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-300">Đã lưu trên thiết bị, đang chờ đồng bộ.</p>
               )}
             </div>
 
-            <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex items-center justify-between gap-4 flex-wrap">
+            <div className="bg-slate-50 dark:bg-slate-800/70 border border-emerald-200 dark:border-emerald-900 rounded-2xl p-4 flex items-center justify-between gap-4 flex-wrap">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
                   <MapPin className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="text-xs text-indigo-700 font-bold uppercase">
-                    {assessmentResult.aiAssessment?.grades ? 'Gemini đã chấm bài · Bài học đề xuất'
-                      : assessmentResult.aiAssessment ? 'Gợi ý từ Gemini'
-                      : assessmentResult.answeredCount ? 'Chấm theo đáp án trên máy · Gemini chưa phản hồi hợp lệ' : 'Điểm bắt đầu'}
+                  <div className="text-xs text-emerald-700 dark:text-emerald-400 font-bold uppercase">
+                    {assessmentResult.answeredCount > 0 ? 'Chặng học đề xuất' : 'Điểm bắt đầu'}
                   </div>
-                  <div className="text-sm font-extrabold text-indigo-950">
+                  <div className="text-sm font-extrabold text-slate-900 dark:text-white">
                     {formatPlacementStageTitle(getPlacementLearningLevel(assessmentResult), assessmentResult.recommendedStageTitle)}
                   </div>
-                  {assessmentResult.aiAssessment && (
-                    <div className="text-sm text-indigo-800">{assessmentResult.recommendedMilestoneTitle}</div>
+                  {assessmentResult.recommendedMilestoneTitle && (
+                    <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">{assessmentResult.recommendedMilestoneTitle}</div>
                   )}
                 </div>
               </div>
-              {passedLevels.length > 0 && (
-                <span className="text-xs font-bold bg-white text-indigo-700 px-3 py-1 rounded-full border border-indigo-200">
-                  Đã mở toàn bộ mốc {passedLevels.join(', ')}
+              {assessmentResult.answeredCount > 0 && (
+                <span className="text-xs font-bold bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 px-3 py-1.5 rounded-full border border-emerald-200 dark:border-emerald-800">
+                  {passedLevels.length > 0
+                    ? `Đã mở ${passedLevels.join(', ')} & các chặng trước để ôn lại`
+                    : 'Đã mở chặng này & các chặng trước để ôn lại'}
                 </span>
               )}
             </div>
 
             <div className="flex items-center justify-between gap-3 pt-2 flex-wrap">
-              <button
-                onClick={handleRetake}
-                className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-500 hover:text-slate-800 py-2.5 px-3 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Làm lại bài test (Đổi bộ đề & Tạo lại lộ trình)</span>
-              </button>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Bài đánh giá trình độ chỉ thực hiện 1 lần duy nhất cho mỗi tài khoản.
+              </p>
 
               <button
                 onClick={() => {
@@ -660,7 +710,7 @@ export const AiPlacementModal: React.FC<AiPlacementModalProps> = ({
                 }}
                 className="flex items-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-2xl text-xs sm:text-sm transition-all shadow-md shadow-emerald-600/20 cursor-pointer ml-auto"
               >
-                <span>Xem lộ trình học tập</span>
+                <span>Vào học chặng tương ứng</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

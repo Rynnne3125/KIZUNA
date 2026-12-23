@@ -63,6 +63,7 @@ export const HomePage: React.FC<HomePageProps> = ({ user, isOffline = false, onO
   const [roadmapProgress, setRoadmapProgress] = useState<UserRoadmapProgress | null>(null);
   const [loadingProgress, setLoadingProgress] = useState(true);
   const [reviewCatalog, setReviewCatalog] = useState<{ userId: string; stages: Stage[]; milestones: Milestone[] }>();
+  const [hasPlacementResult, setHasPlacementResult] = useState(false);
 
   useEffect(() => {
     const userId = user?.id;
@@ -73,6 +74,7 @@ export const HomePage: React.FC<HomePageProps> = ({ user, isOffline = false, onO
       progressService.getUserRoadmapProgress(userId)
     ]).then(([stages, milestones, placement, progress]) => {
       if (cancelled) return;
+      if (placement) setHasPlacementResult(true);
       const activeMilestones = milestones.filter(lesson => lesson.isActive !== false && lesson.active !== false);
       const access = getRoadmapAccess(stages, activeMilestones, progress?.completedMilestones ?? [], placement);
       setReviewCatalog({ userId, stages, milestones: activeMilestones.filter(lesson =>
@@ -515,7 +517,7 @@ export const HomePage: React.FC<HomePageProps> = ({ user, isOffline = false, onO
           lessons={reviewCatalog.milestones} stages={reviewCatalog.stages} onOpenLesson={onOpenOfflineReview} />
       )}
 
-      {user && !user.placementVerified && onOpenPlacement && (
+      {user && !user.placementCompleted && !user.placementVerified && !hasPlacementResult && onOpenPlacement && (
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900 dark:bg-slate-900 sm:p-6">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Xếp lớp JLPT</p>
