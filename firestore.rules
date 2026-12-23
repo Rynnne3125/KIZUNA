@@ -17,33 +17,45 @@ service cloud.firestore {
       );
     }
 
-    // Master curriculum is read-only for learners and writable only by admins
+    // Master curriculum is publicly readable (no PII) and writable only by admins
     match /stages/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /milestones/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /milestone_quests/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /vocabulary_items/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /kanji_dictionary/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /grammar_items/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /jlpt_exam_catalog/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /jlpt_exams/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /video_lessons/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /exam_ai_explanations_v2/{docId} {
+      allow read: if true;
       allow write: if isAdmin();
     }
 
@@ -61,6 +73,16 @@ service cloud.firestore {
     }
 
     match /user_srs_items/{docId} {
+      allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if isSignedIn() && (request.resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /user_exam_results/{docId} {
+      allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if isSignedIn() && (request.resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /daily_quests/{docId} {
       allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
       allow write: if isSignedIn() && (request.resource.data.userId == request.auth.uid || isAdmin());
     }
