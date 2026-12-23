@@ -3,6 +3,8 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 
 ENV NODE_OPTIONS="--max-old-space-size=1536"
+ARG VITE_SENSEI_QWEN_ENABLED=false
+ENV VITE_SENSEI_QWEN_ENABLED=${VITE_SENSEI_QWEN_ENABLED}
 
 COPY package*.json ./
 RUN npm ci

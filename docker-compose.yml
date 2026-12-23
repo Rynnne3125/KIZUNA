@@ -13,6 +13,8 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - KIZUNA_GEMINI_MODEL=${KIZUNA_GEMINI_MODEL:-gemini-3.5-flash-lite}
       - KIZUNA_AI_DAILY_LIMIT=${KIZUNA_AI_DAILY_LIMIT:-100}
+      - KIZUNA_SENSEI_QWEN_ENABLED=${KIZUNA_SENSEI_QWEN_ENABLED:-false}
+      - KIZUNA_SENSEI_OLLAMA_BASE_URL=${KIZUNA_SENSEI_OLLAMA_BASE_URL:-http://127.0.0.1:11434}
     volumes:
       - ./docs:/app/docs:ro
     networks:
@@ -22,6 +24,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_SENSEI_QWEN_ENABLED: ${KIZUNA_SENSEI_QWEN_ENABLED:-false}
     container_name: kizuna-frontend
     restart: always
     ports:

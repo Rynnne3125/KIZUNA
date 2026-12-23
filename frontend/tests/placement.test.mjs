@@ -86,9 +86,9 @@ const {
   getPassedPlacementLevels, formatPlacementStageTitle, getRoadmapAccess, assessPlacement, comparePlacementVersions
 } = await import(pathToFileURL(bundle));
 const screening = { studyBackground: 'basic_alphabet', certificate: 'none', goal: 'hobby', weeklyHours: '3_to_7h' };
-const questions = ['N5', 'N4'].flatMap(level => placementService.getQuestionsForLevel(level, 1));
+const questions = ['N5', 'N4'].flatMap(level => placementService.getQuestionsForLevel(level, 1).slice(0, 4));
 const answers = Object.fromEntries(questions.filter(question => question.level === 'N5').map(question => [question.id, question.correctAnswer]));
-const aiReply = milestoneId => ({ ok: true, json: async () => ({ milestoneId, confidence: 'MODERATE', model: 'gemini-mock', latencyMs: 25 }) });
+const aiReply = (milestoneId, grades = '') => ({ ok: true, json: async () => ({ milestoneId, grades, confidence: 'MODERATE', model: 'gemini-mock', latencyMs: 25 }) });
 
 test('primes catalog, sends anonymous summaries and accepts a middle lesson from the current level', async () => {
   globalThis.fetch = async (_url, options) => {
@@ -116,7 +116,7 @@ test('rejects out-of-level recommendations and handles unavailable or malformed 
   const candidates = [{ id: 'lesson-1', level: 'N5', stageTitle: 'Stage', title: 'Lesson', goal: '' }];
   globalThis.fetch = async () => aiReply('lesson-26');
   assert.equal(await assessPlacement(levels, candidates), null);
-  assert.equal((await placementService.evaluatePlacement('learner', screening, answers, questions)).recommendedMilestoneId, 'lesson-1');
+  assert.equal((await placementService.evaluatePlacement('learner', screening, answers, questions)).recommendedMilestoneId, 'lesson-5');
   globalThis.fetch = async () => ({ ok: false });
   assert.equal(await assessPlacement(levels, candidates), null);
   globalThis.fetch = async () => { throw new Error('timeout'); };
@@ -127,19 +127,51 @@ test('rejects out-of-level recommendations and handles unavailable or malformed 
   assert.equal(await assessPlacement(levels, candidates), null);
 });
 
-test('allows a lower-level review lesson and keeps full access to both passed tiers', async () => {
+test('restricts review to the highest passed tier and keeps both tiers open', async () => {
   const allCorrect = Object.fromEntries(questions.map(question => [question.id, question.correctAnswer]));
   globalThis.fetch = async (_url, options) => {
     const { candidates } = JSON.parse(options.body);
-    assert.deepEqual([...new Set(candidates.map(candidate => candidate.level))], ['N4', 'N5']);
-    return aiReply('lesson-6');
+    assert.deepEqual([...new Set(candidates.map(candidate => candidate.level))], ['N4']);
+    return aiReply('lesson-26', '11111111');
   };
   const result = await placementService.evaluatePlacement('review', screening, allCorrect, questions, 1);
   assert.equal(result.assignedLevel, 'N4');
+  assert.equal(result.aiAssessment.grades, '11111111');
+  globalThis.fetch = async () => aiReply('lesson-26', '01111111');
+  assert.equal((await placementService.evaluatePlacement('review', screening, allCorrect, questions, 1)).aiAssessment, undefined);
   assert.deepEqual(getPassedPlacementLevels(result), ['N5', 'N4']);
-  assert.equal(getPlacementLearningLevel(result), 'N5');
-  assert.equal(result.recommendedMilestoneId, 'lesson-6');
+  assert.equal(getPlacementLearningLevel(result), 'N4');
+  assert.equal(result.recommendedMilestoneId, 'lesson-26');
   assert.equal(getPlacementLearningLevel({ ...result, recommendedLearningLevel: 'N3' }), 'N4');
+});
+
+test('set 06: both 5/8 splits exclude introductory lessons and checkpoints even on fallback', async () => {
+  const curriculum = JSON.parse(await readFile(new URL('../../docs/KIZUNA_NEJ_SEED_DATA.json', import.meta.url), 'utf8'));
+  const original = placementService.getPlacementCatalog;
+  const originalFetch = globalThis.fetch;
+  try {
+    placementService.getPlacementCatalog = async () => curriculum;
+    for (const n5 of [3, 4]) {
+      const quiz = ['N5', 'N4'].flatMap(level => placementService.getQuestionsForLevel(level, 6).slice(0, 4));
+      const picks = Object.fromEntries(quiz.map((q, i) => [q.id, i < n5 || (i >= 4 && i < 9 - n5)
+        ? q.correctAnswer : q.options.find(opt => opt.key !== q.correctAnswer).key]));
+      let payload;
+      globalThis.fetch = async (_, options) => {
+        payload = JSON.parse(options.body);
+        return aiReply('ms_minna_b01', n5 === 4 ? '11111000' : '11101100');
+      };
+      const result = await placementService.evaluatePlacement('local', screening, picks, quiz, 6);
+      assert.equal(result.correctCount, 5);
+      assert.equal(result.recommendedStageId, 'stage_n5_5');
+      assert.equal(result.aiAssessment, undefined);
+      assert.equal(payload.candidates.length, 7);
+      assert.ok(payload.candidates.every(c => /^ms_minna_b(19|2[0-5])$/.test(c.id)));
+      assert.ok(payload.answers.every(a => a.question && a.expectedText && a.selectedText && a.explanation));
+    }
+  } finally {
+    placementService.getPlacementCatalog = original;
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('uses the last accessible N5 stage even when AI recommends the first lesson', async () => {
@@ -190,7 +222,7 @@ test('offline placement uses IndexedDB and syncs the newest queued result withou
   documents.set('user_progress/offline', { completedMilestones: ['lesson-1'] });
   assert.equal((await placementService.syncPendingPlacement('offline')).status, 'synced');
   assert.equal(await placementStorage.readPending('offline'), undefined);
-  assert.equal(documents.get('user_progress/offline').currentMilestoneId, 'lesson-1');
+  assert.equal(documents.get('user_progress/offline').currentMilestoneId, 'lesson-5');
   assert.deepEqual(documents.get('user_progress/offline').completedMilestones, ['lesson-1']);
   assert.equal((await placementService.checkUserPlacementStatus('offline')).attemptId, 'b');
   assert.equal(await placementService.syncPendingPlacement('offline'), null);
@@ -210,14 +242,31 @@ test('server timestamp wins over stale offline work, with repeat sync idempotent
   assert.equal(documents.has('user_progress/conflict'), false);
 });
 
+test('keeps the latest local placement when the remote profile has no result or an older one', async () => {
+  const result = await placementService.evaluatePlacement('cached', screening, {}, []);
+  const latest = { ...result, testedAt: '2026-11-12T00:00:00.000Z', attemptId: 'latest' };
+  local.set('kizuna_placement_cached', JSON.stringify(latest));
+  documents.delete('users/cached');
+  assert.equal((await placementService.checkUserPlacementStatus('cached')).attemptId, 'latest');
+
+  documents.set('users/cached', {
+    placementDetails: { ...latest, testedAt: '2026-11-11T00:00:00.000Z', attemptId: 'older' }
+  });
+  assert.equal((await placementService.checkUserPlacementStatus('cached')).attemptId, 'latest');
+});
+
 test('keeps existing result compatibility, local profile metadata and question availability', async () => {
   assert.equal(getPlacementLearningLevel({ assignedLevel: 'N5', recommendedMilestoneId: 'lesson-1' }), 'N4');
   assert.equal(getPlacementLearningLevel({ assignedLevel: 'Tân binh' }), 'N5');
   assert.equal(formatPlacementStageTitle('N5', '[N5] Chặng 1'), '[N5] Chặng 1');
   assert.equal(formatPlacementStageTitle('N5', 'Chặng 1'), '[N5] Chặng 1');
   assert.equal(getPlacementTarget(catalog.stages, catalog.milestones, 'N1'), null);
-  assert.equal(placementService.getQuestionsForLevel('N2').length, 4);
-  assert.equal(placementService.getQuestionsForLevel('N1').length, 4);
+  for (const level of ['N5', 'N4', 'N3', 'N2', 'N1']) {
+    const quiz = placementService.getQuestionsForLevel(level, 1);
+    assert.equal(quiz.length, 8);
+    assert.equal(new Set(quiz.map(question => question.id)).size, 8);
+    assert.ok(quiz.some(question => question.category === 'reading'));
+  }
   assert.ok(placementService.getQuestionsForLevel('N5').every(question => question.options.some(option => option.key === question.correctAnswer)));
   local.set('kizuna_user', JSON.stringify({ id: 'profile' }));
   const result = await placementService.evaluatePlacement('profile', screening, {}, []);

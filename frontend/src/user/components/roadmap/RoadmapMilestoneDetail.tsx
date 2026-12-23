@@ -4,6 +4,7 @@ import { kizunaService } from '../../services/kizunaService';
 import { soundService } from '../../services/soundService';
 import { progressService, UserRoadmapProgress } from '../../services/progressService';
 import { RoadmapQuestRunner } from './RoadmapQuestRunner';
+import type { SrsRoundSummary } from '../../services/srsRoundHistory';
 import { 
   ArrowLeft, 
   BookOpen, 
@@ -26,6 +27,8 @@ import {
 } from 'lucide-react';
 
 interface RoadmapMilestoneDetailProps {
+  unlockAllQuests?: boolean;
+  offlineReview?: SrsRoundSummary;
   milestone: Milestone;
   stage: Stage | null;
   level: string;
@@ -42,6 +45,8 @@ function cleanMilestoneTitle(raw: string): string {
 }
 
 export const RoadmapMilestoneDetail: React.FC<RoadmapMilestoneDetailProps> = ({
+  unlockAllQuests = false,
+  offlineReview,
   milestone,
   stage,
   level,
@@ -56,7 +61,7 @@ export const RoadmapMilestoneDetail: React.FC<RoadmapMilestoneDetailProps> = ({
   const [loadingQuests, setLoadingQuests] = useState(false);
 
   // State for interactive Quest runner
-  const [runningQuestIndex, setRunningQuestIndex] = useState<number | null>(null);
+  const [runningQuestIndex, setRunningQuestIndex] = useState<number | null>(offlineReview ? 1 : null);
 
   // Reading quiz state
   const [userReadingAnswers, setUserReadingAnswers] = useState<Record<number, number>>({});
@@ -206,12 +211,15 @@ export const RoadmapMilestoneDetail: React.FC<RoadmapMilestoneDetailProps> = ({
     const activeQuest = displayQuests[runningQuestIndex - 1];
     return (
       <RoadmapQuestRunner
+        offlineReview={offlineReview}
+        userId={userId}
         milestone={milestone}
         questIndex={runningQuestIndex}
         questData={activeQuest}
         onBack={() => {
           soundService.stop();
-          setRunningQuestIndex(null);
+          if (offlineReview) onBack();
+          else setRunningQuestIndex(null);
         }}
         onCompleteQuest={handleCompleteQuest}
       />
@@ -349,7 +357,7 @@ export const RoadmapMilestoneDetail: React.FC<RoadmapMilestoneDetailProps> = ({
             const stepNum = q.stepIndex || idx + 1;
             const prevStep = idx > 0 ? (displayQuests[idx - 1]?.stepIndex || idx) : 0;
             const questDone = completedQuestIndices.includes(stepNum);
-            const isUnlocked = isMilestoneCompleted || questDone || idx === 0 || completedQuestIndices.includes(prevStep);
+            const isUnlocked = unlockAllQuests || isMilestoneCompleted || questDone || idx === 0 || completedQuestIndices.includes(prevStep);
 
             return (
               <div
