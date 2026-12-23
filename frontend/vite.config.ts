@@ -33,7 +33,12 @@ export default defineConfig({
     port: 5173,
     host: true,
     proxy: {
-      '/api': 'http://127.0.0.1:3000'
+      '/api': {
+        target: 'http://127.0.0.1:3000',
+        changeOrigin: true,
+        timeout: 120000,
+        proxyTimeout: 120000
+      }
     }
   }
 });

@@ -19,8 +19,29 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Shippori+Mincho:wght@600;800&display=swap" rel="stylesheet">
     <script>
       if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        var isLocalHost =
+          window.location.hostname === 'localhost' ||
+          window.location.hostname === '127.0.0.1' ||
+          window.location.hostname === '::1';
+        window.addEventListener('load', function () {
+          if (isLocalHost) {
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              regs.forEach(function (reg) {
+                var scriptUrl = (reg.active && reg.active.scriptURL) || (reg.installing && reg.installing.scriptURL) || '';
+                if (scriptUrl.indexOf('OneSignalSDKWorker') !== -1 || scriptUrl.indexOf('firebase-messaging-sw') !== -1) return;
+                reg.unregister().catch(function () {});
+              });
+            }).catch(function () {});
+            if ('caches' in window) {
+              caches.keys().then(function (keys) {
+                keys.forEach(function (k) {
+                  if (k.indexOf('kizuna-pwa') === 0) caches.delete(k).catch(function () {});
+                });
+              }).catch(function () {});
+            }
+          } else {
+            navigator.serviceWorker.register('/sw.js').catch(function () {});
+          }
         });
       }
     </script>

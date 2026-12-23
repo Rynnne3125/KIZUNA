@@ -13,6 +13,7 @@ const { outputFiles } = await build({
   stdin: {
     contents: [
       "export * from './src/user/services/authService';",
+      "export * from './src/user/utils/authValidation';",
       "export * from './src/user/services/progressService';",
       "export * from './src/user/services/dailyQuestService';",
       "export * from './src/user/services/networkService';"
@@ -50,7 +51,7 @@ const { outputFiles } = await build({
             };
           }
           if (path.endsWith('config/firebase')) {
-            return { contents: 'export const db = {}; export const auth = {}; export const app = {};' };
+            return { contents: 'export const db = {}; export const auth = {}; export const app = {}; export const firebaseConfig = { apiKey: "test-key" };' };
           }
           if (path === '@capacitor/core') {
             return { contents: 'export const Capacitor = { isNativePlatform: () => false, isPluginAvailable: () => false };' };
@@ -76,7 +77,17 @@ const { outputFiles } = await build({
                 export const signInWithCredential = async () => ({});
                 export const signInWithRedirect = async () => {};
                 export const getRedirectResult = async () => null;
-                export const signOut = async () => {};`
+                export const signOut = async () => {};
+                export const createUserWithEmailAndPassword = async (...args) => {
+                  if (globalThis.__mockCreateEmailUser) return globalThis.__mockCreateEmailUser(...args);
+                  const err = new Error('operation-not-allowed');
+                  err.code = 'auth/operation-not-allowed';
+                  throw err;
+                };
+                export const signInWithEmailAndPassword = async () => { throw new Error('not-implemented'); };
+                export const signInWithCustomToken = async () => ({});
+                export const fetchSignInMethodsForEmail = async () => [];
+                export const updateProfile = async () => {};`
             };
           }
           return { contents: 'export default {};' };
@@ -161,7 +172,8 @@ const {
   getLocalDateString,
   progressService,
   dailyQuestService,
-  networkService
+  networkService,
+  validateFullName
 } = await import(pathToFileURL(bundle));
 
 beforeEach(() => {
@@ -379,4 +391,77 @@ test('Weak network (slow response or single packet failure) does NOT trigger fal
   assert.equal(doubleFailStatus.quality, 'offline');
 
   Date.now = origNow;
+});
+
+test('validateFullName blocks Gmail/emails, phone numbers, and digits while accepting real names', () => {
+  assert.equal(validateFullName('abc@gmail.com').isValid, false);
+  assert.equal(validateFullName('nguyen.gmail.com').isValid, false);
+  assert.equal(validateFullName('0912345678').isValid, false);
+  assert.equal(validateFullName('+84 912 345 678').isValid, false);
+  assert.equal(validateFullName('Nguyen Van 123').isValid, false);
+  assert.equal(validateFullName('Nguyễn Văn A').isValid, true);
+  assert.equal(validateFullName('山田 太郎').isValid, true);
+  assert.equal(validateFullName("O'Connor-Smith").isValid, true);
+});
+
+test('OTP registration falls back cleanly when Firebase Email/Password is disabled and blocks duplicate email', async () => {
+  navOnline = true;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/api/v1/system/status')) {
+      return { ok: true, status: 200, json: async () => ({ data: { maintenanceMode: false, allowNewRegistrations: true, aiSenseiEnabled: true } }) };
+    }
+    if (u.includes('/api/v1/auth/check-email')) {
+      return { ok: true, status: 200, json: async () => ({ data: { exists: false, allowNewRegistrations: true } }) };
+    }
+    if (u.includes('/api/v1/auth/register')) {
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({
+          data: {
+            token: 'aaa.bbb.ccc',
+            userId: 'usr_backend_1',
+            username: 'hocvien1',
+            fullName: 'Nguyễn Thị Hoa',
+            email: 'hocvien1@example.com',
+            role: 'ROLE_USER'
+          }
+        })
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  // First registration succeeds even though mock createUserWithEmailAndPassword throws auth/operation-not-allowed
+  const res = await authService.register({
+    fullName: 'Nguyễn Thị Hoa',
+    email: 'hocvien1@example.com',
+    password: 'Strong@Password1',
+    role: 'ROLE_USER'
+  });
+  assert.equal(res.user.email, 'hocvien1@example.com');
+  assert.equal(res.user.id, 'usr_backend_1');
+
+  // Second registration with same email must be rejected
+  await assert.rejects(
+    () => authService.sendRegistrationOtp('hocvien1@example.com', 'Nguyễn Thị Hoa'),
+    /đã được đăng ký/i
+  );
+
+  // When allowNewRegistrations is closed, sendRegistrationOtp must be rejected
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/api/v1/system/status')) {
+      return { ok: true, status: 200, json: async () => ({ data: { maintenanceMode: false, allowNewRegistrations: false, aiSenseiEnabled: true } }) };
+    }
+    if (u.includes('/api/v1/auth/check-email')) {
+      return { ok: true, status: 200, json: async () => ({ data: { exists: false, allowNewRegistrations: false } }) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  await assert.rejects(
+    () => authService.sendRegistrationOtp('newperson@example.com', 'Trần Văn Nam'),
+    /tạm đóng/i
+  );
 });

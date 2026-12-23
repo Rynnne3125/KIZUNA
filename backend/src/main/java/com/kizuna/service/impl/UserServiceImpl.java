@@ -4,18 +4,22 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseToken;
 import com.kizuna.dto.request.LoginRequest;
+import com.kizuna.dto.request.RegisterRequest;
 import com.kizuna.dto.response.LoginResponse;
 import com.kizuna.dto.response.UserResponse;
 import com.kizuna.model.User;
+import com.kizuna.repository.SystemSettingsRepository;
 import com.kizuna.repository.UserFirestoreRepository;
 import com.kizuna.repository.UserRepository;
 import com.kizuna.security.JwtTokenProvider;
 import com.kizuna.security.UserPrincipal;
 import com.kizuna.service.UserService;
+import com.kizuna.util.UserValidationUtils;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -23,11 +27,14 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Set;
+import java.util.UUID;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -44,6 +51,7 @@ public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
     private final UserFirestoreRepository userFirestoreRepository;
+    private final SystemSettingsRepository systemSettingsRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider tokenProvider;
@@ -53,11 +61,13 @@ public class UserServiceImpl implements UserService {
 
     public UserServiceImpl(UserRepository userRepository,
                            UserFirestoreRepository userFirestoreRepository,
+                           SystemSettingsRepository systemSettingsRepository,
                            PasswordEncoder passwordEncoder,
                            AuthenticationManager authenticationManager,
                            JwtTokenProvider tokenProvider) {
         this.userRepository = userRepository;
         this.userFirestoreRepository = userFirestoreRepository;
+        this.systemSettingsRepository = systemSettingsRepository;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.tokenProvider = tokenProvider;
@@ -178,6 +188,132 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    public boolean isEmailRegistered(String email) {
+        if (email == null || email.isBlank()) {
+            return false;
+        }
+        String clean = email.trim().toLowerCase();
+        if (ADMIN_EMAILS.contains(clean)) {
+            return true;
+        }
+        var localExisting = userRepository.findByEmail(clean);
+        if (localExisting.isPresent() && !localExisting.get().isDeleted()) {
+            return true;
+        }
+        if (userFirestoreRepository != null) {
+            try {
+                User fsExisting = userFirestoreRepository.findByEmail(clean);
+                if (fsExisting != null && !fsExisting.isDeleted()) {
+                    return true;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (!FirebaseApp.getApps().isEmpty()) {
+            try {
+                FirebaseAuth.getInstance().getUserByEmail(clean);
+                return true;
+            } catch (Exception ignored) {
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public LoginResponse register(RegisterRequest registerRequest) {
+        if (systemSettingsRepository != null && !systemSettingsRepository.getSettings().isAllowNewRegistrations()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Hệ thống hiện đang tạm đóng cổng đăng ký tài khoản mới. Vui lòng quay lại sau."
+            );
+        }
+
+        String fullNameErr = UserValidationUtils.validateFullName(registerRequest.getFullName());
+        if (fullNameErr != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, fullNameErr);
+        }
+
+        String emailErr = UserValidationUtils.validateEmail(registerRequest.getEmail());
+        if (emailErr != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, emailErr);
+        }
+
+        String passwordErr = UserValidationUtils.validateStrongPassword(registerRequest.getPassword());
+        if (passwordErr != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, passwordErr);
+        }
+
+        String cleanEmail = registerRequest.getEmail().trim().toLowerCase();
+        String normalizedName = UserValidationUtils.normalizeFullName(registerRequest.getFullName());
+        String rawPassword = registerRequest.getPassword().trim();
+
+        if (isEmailRegistered(cleanEmail)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Địa chỉ email này đã được đăng ký. Vui lòng đăng nhập hoặc sử dụng email khác."
+            );
+        }
+
+        String baseUsername = cleanEmail.substring(0, cleanEmail.indexOf('@'));
+        String username = userRepository.existsByUsername(baseUsername)
+                ? baseUsername + "_" + UUID.randomUUID().toString().substring(0, 4)
+                : baseUsername;
+        String userId = "usr_" + Long.toString(System.currentTimeMillis(), 36) + "_" + UUID.randomUUID().toString().substring(0, 4);
+        String nowIso = Instant.now().toString();
+        String avatarUrl = "https://api.dicebear.com/7.x/avataaars/svg?seed=" + username;
+
+        // Firestore copy uses frontend-compatible salted SHA-256 hash (supported by both backend and offline/client login)
+        User fsUser = new User(
+                userId,
+                username,
+                sha256Hex(rawPassword + FRONTEND_PASSWORD_SALT),
+                normalizedName,
+                cleanEmail,
+                "ROLE_USER",
+                true
+        );
+        fsUser.setLevel("Tân binh");
+        fsUser.setAvatarUrl(avatarUrl);
+        fsUser.setDeleted(false);
+        fsUser.setCreatedAt(nowIso);
+        fsUser.setUpdatedAt(nowIso);
+
+        if (userFirestoreRepository != null) {
+            try {
+                userFirestoreRepository.saveUser(fsUser);
+            } catch (Exception e) {
+                logger.debug("Firestore save skipped during registration (non-fatal): {}", e.getMessage());
+            }
+        }
+
+        // In-memory Spring Security user uses BCrypt
+        User memoryUser = new User(
+                userId,
+                username,
+                passwordEncoder.encode(rawPassword),
+                normalizedName,
+                cleanEmail,
+                "ROLE_USER",
+                true
+        );
+        memoryUser.setLevel("Tân binh");
+        memoryUser.setAvatarUrl(avatarUrl);
+        memoryUser.setDeleted(false);
+        memoryUser.setCreatedAt(nowIso);
+        memoryUser.setUpdatedAt(nowIso);
+        userRepository.save(memoryUser);
+
+        String token = tokenProvider.generateToken(memoryUser.getUsername(), memoryUser.getRole());
+        String customToken = createFirebaseCustomTokenIfAvailable(memoryUser.getId(), memoryUser.getRole());
+
+        LoginResponse response = new LoginResponse(token, memoryUser.getUsername(), memoryUser.getRole(), tokenProvider.getExpirationMs(), customToken);
+        response.setUserId(memoryUser.getId());
+        response.setFullName(memoryUser.getFullName());
+        response.setEmail(memoryUser.getEmail());
+        return response;
+    }
+
+    @Override
     public LoginResponse exchangeFirebaseIdToken(String idToken) {
         if (idToken == null || idToken.isBlank()) {
             throw new BadCredentialsException("Firebase ID token is required");
@@ -231,7 +367,24 @@ public class UserServiceImpl implements UserService {
             throw new BadCredentialsException("Account is disabled or deleted");
         }
 
+        boolean isBootstrapAdmin = ADMIN_EMAILS.contains(email);
+        boolean existingLocal = userRepository.findByEmail(email).filter(u -> !u.isDeleted()).isPresent();
+        if (fsUser == null && !existingLocal && !isBootstrapAdmin
+                && systemSettingsRepository != null
+                && !systemSettingsRepository.getSettings().isAllowNewRegistrations()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Hệ thống hiện đang tạm đóng cổng đăng ký tài khoản mới. Chỉ tài khoản đã tồn tại mới có thể đăng nhập."
+            );
+        }
+
         String role = normalizeRole(fsUser != null ? fsUser.getRole() : null, email);
+        if ("ROLE_ADMIN".equals(role) && uid != null && !uid.isBlank() && !FirebaseApp.getApps().isEmpty()) {
+            try {
+                FirebaseAuth.getInstance().setCustomUserClaims(uid, java.util.Map.of("role", "ROLE_ADMIN"));
+            } catch (Exception ignored) {
+            }
+        }
         String username = (fsUser != null && fsUser.getUsername() != null && !fsUser.getUsername().isBlank())
                 ? fsUser.getUsername()
                 : email.substring(0, email.indexOf('@'));

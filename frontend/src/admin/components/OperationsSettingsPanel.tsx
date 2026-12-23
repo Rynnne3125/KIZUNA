@@ -75,10 +75,10 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
 
   useEffect(() => {
     if (settings) {
-      setMaintenanceMode(settings.maintenanceMode);
+      setMaintenanceMode(Boolean(settings.maintenanceMode));
       if (settings.maintenanceMessage) setMaintenanceMessage(settings.maintenanceMessage);
-      setAllowNewRegistrations(settings.allowNewRegistrations);
-      setAiSenseiEnabled(settings.aiSenseiEnabled);
+      setAllowNewRegistrations(settings.allowNewRegistrations !== false);
+      setAiSenseiEnabled(settings.aiSenseiEnabled !== false);
     }
   }, [settings]);
 
@@ -93,12 +93,18 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
         allowNewRegistrations,
         aiSenseiEnabled
       });
+      setMaintenanceMode(Boolean(saved.maintenanceMode));
+      setAllowNewRegistrations(saved.allowNewRegistrations !== false);
+      setAiSenseiEnabled(saved.aiSenseiEnabled !== false);
       onSettingsUpdated(saved);
+      const summaryParts = [
+        `Bảo trì: ${saved.maintenanceMode ? 'ĐANG BẬT' : 'TẮT'}`,
+        `Đăng ký mới: ${saved.allowNewRegistrations !== false ? 'ĐANG MỞ' : 'ĐÃ ĐÓNG'}`,
+        `AI Sensei Quest 4: ${saved.aiSenseiEnabled !== false ? 'ĐANG BẬT' : 'ĐÃ TẮT'}`
+      ];
       setSettingsFeedback({
         type: 'success',
-        msg: saved.maintenanceMode
-          ? 'Đã BẬT Chế độ Bảo trì Hệ thống! Học viên sẽ thấy thông báo bảo trì, Admin vẫn vận hành bình thường.'
-          : 'Đã lưu cài đặt hệ thống (Chế độ hoạt động bình thường).'
+        msg: `Đã lưu cài đặt hệ thống (${summaryParts.join(' • ')}).`
       });
       await onRefreshLogs();
     } catch {
@@ -249,11 +255,19 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-800 dark:text-white">Cho phép đăng ký mới</div>
+                <div className="text-xs font-bold text-slate-800 dark:text-white flex items-center gap-1.5">
+                  <span>Cho phép đăng ký mới</span>
+                  <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-md ${allowNewRegistrations ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'}`}>
+                    {allowNewRegistrations ? 'MỞ' : 'ĐÓNG'}
+                  </span>
+                </div>
                 <div className="text-[11px] text-slate-500">Mở/đóng cổng tạo tài khoản mới</div>
               </div>
               <button
                 type="button"
+                role="switch"
+                aria-checked={allowNewRegistrations}
+                aria-label="Cho phép đăng ký mới"
                 onClick={() => setAllowNewRegistrations(prev => !prev)}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
                   allowNewRegistrations ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
@@ -269,11 +283,19 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
 
             <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-800 dark:text-white">AI Sensei Quest 4</div>
+                <div className="text-xs font-bold text-slate-800 dark:text-white flex items-center gap-1.5">
+                  <span>AI Sensei Quest 4</span>
+                  <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-md ${aiSenseiEnabled ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+                    {aiSenseiEnabled ? 'BẬT' : 'TẮT'}
+                  </span>
+                </div>
                 <div className="text-[11px] text-slate-500">Bật chấm viết câu & khiếu nại AI</div>
               </div>
               <button
                 type="button"
+                role="switch"
+                aria-checked={aiSenseiEnabled}
+                aria-label="AI Sensei Quest 4"
                 onClick={() => setAiSenseiEnabled(prev => !prev)}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
                   aiSenseiEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'

@@ -1,7 +1,13 @@
 /**
  * KIZUNA Authentication & Form Validation Utilities
- * Kiểm tra tính hợp lệ của Email, Mật khẩu theo tiêu chuẩn bảo mật
+ * Kiểm tra tính hợp lệ của Họ và tên, Email, Mật khẩu theo tiêu chuẩn bảo mật
  */
+
+export interface FullNameValidationResult {
+  isValid: boolean;
+  error?: string;
+  normalized?: string;
+}
 
 export interface EmailValidationResult {
   isValid: boolean;
@@ -53,6 +59,77 @@ const DOMAIN_TYPOS: Record<string, string> = {
   'outlok.com': 'outlook.com',
   'outloo.com': 'outlook.com'
 };
+
+/**
+ * Kiểm tra định dạng Họ và tên:
+ * - Không được để trống, độ dài từ 2 đến 80 ký tự
+ * - Không cho phép nhập địa chỉ email (chứa @, gmail, yahoo, tên miền .com/.vn...)
+ * - Không cho phép nhập số điện thoại hoặc chữ số (0-9)
+ * - Không cho phép URL / liên kết hoặc ký tự đặc biệt bất thường
+ * - Chỉ chấp nhận chữ cái (Tiếng Việt, Latin, Tiếng Nhật), khoảng trắng, dấu gạch nối (-) hoặc dấu nháy đơn (')
+ */
+export function validateFullName(fullName: string): FullNameValidationResult {
+  const normalized = (fullName || '').trim().replace(/\s+/g, ' ');
+
+  if (!normalized) {
+    return { isValid: false, error: 'Vui lòng nhập họ và tên.' };
+  }
+
+  if (normalized.length < 2) {
+    return { isValid: false, error: 'Họ và tên phải có ít nhất 2 ký tự.' };
+  }
+
+  if (normalized.length > 80) {
+    return { isValid: false, error: 'Họ và tên không được vượt quá 80 ký tự.' };
+  }
+
+  // Chặn địa chỉ email (ký tự @)
+  if (normalized.includes('@')) {
+    return { isValid: false, error: 'Họ và tên không được là địa chỉ email (không chứa ký tự "@").' };
+  }
+
+  // Chặn đường dẫn web / tên miền email phổ biến (ví dụ: ten.gmail.com, abc.vn, https://...)
+  if (/(^|\s)(https?:\/\/|www\.)/i.test(normalized)) {
+    return { isValid: false, error: 'Họ và tên không được chứa đường dẫn trang web.' };
+  }
+
+  if (/\b(gmail|yahoo|outlook|hotmail|icloud|protonmail)\b/i.test(normalized)) {
+    return { isValid: false, error: 'Họ và tên không được là địa chỉ email hoặc tên nhà cung cấp email.' };
+  }
+
+  if (/[a-zA-Z0-9_-]+\.(com|vn|net|org|edu|io|co|gov|info|biz|jp|uk|us|me)\b/i.test(normalized)) {
+    return { isValid: false, error: 'Họ và tên không được chứa địa chỉ email hoặc tên miền.' };
+  }
+
+  // Chặn số điện thoại (ví dụ: 0912345678, +84 912 345 678, 0912-345-678, (028)...)
+  const digitCount = (normalized.match(/\d/g) || []).length;
+  if (digitCount >= 7 || /^\+?[\d\s().-]{6,}$/.test(normalized) || /(?:\+84|0)\s*\d[\d\s.\-()]{5,}/.test(normalized)) {
+    return { isValid: false, error: 'Họ và tên không được là số điện thoại.' };
+  }
+
+  // Chặn mọi chữ số trong họ và tên
+  if (/\d/.test(normalized)) {
+    return { isValid: false, error: 'Họ và tên không được chứa chữ số.' };
+  }
+
+  // Chỉ cho phép chữ cái Unicode (Việt, Latin, Nhật), khoảng trắng, dấu gạch nối, dấu nháy đơn, dấu chấm viết tắt
+  if (!/^[\p{L}\s'.-]+$/u.test(normalized)) {
+    return { isValid: false, error: 'Họ và tên chỉ được chứa chữ cái và khoảng trắng, không chứa ký tự đặc biệt.' };
+  }
+
+  // Không bắt đầu/kết thúc bằng dấu câu và không lặp dấu câu liên tiếp
+  if (/^[.'-]|[.'-]$/.test(normalized) || /[.'-]{2,}/.test(normalized)) {
+    return { isValid: false, error: 'Họ và tên có ký tự dấu câu không hợp lệ.' };
+  }
+
+  // Phải có ít nhất 2 chữ cái thực
+  const letterCount = (normalized.match(/\p{L}/gu) || []).length;
+  if (letterCount < 2) {
+    return { isValid: false, error: 'Họ và tên phải chứa ít nhất 2 chữ cái.' };
+  }
+
+  return { isValid: true, normalized };
+}
 
 /**
  * Kiểm tra định dạng email:

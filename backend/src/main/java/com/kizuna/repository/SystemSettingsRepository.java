@@ -60,9 +60,23 @@ public class SystemSettingsRepository {
 
         if (firestore != null) {
             try {
-                firestore.collection(COLLECTION).document(DOC_ID).set(current);
+                firestore.collection(COLLECTION).document(DOC_ID).set(current).get(3, TimeUnit.SECONDS);
             } catch (Exception e) {
                 logger.debug("Firestore persist for system settings skipped: {}", e.getMessage());
+            }
+        }
+        return getSettings();
+    }
+
+    public synchronized SystemSettings syncAiSenseiEnabled(boolean enabled, String adminUsername) {
+        current.setAiSenseiEnabled(enabled);
+        current.setUpdatedBy(adminUsername != null ? adminUsername : "admin");
+        current.setUpdatedAt(Instant.now().toString());
+        if (firestore != null) {
+            try {
+                firestore.collection(COLLECTION).document(DOC_ID).set(current).get(3, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                logger.debug("Firestore sync for aiSenseiEnabled skipped: {}", e.getMessage());
             }
         }
         return getSettings();

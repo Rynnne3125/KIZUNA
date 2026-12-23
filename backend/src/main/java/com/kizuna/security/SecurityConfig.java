@@ -81,9 +81,13 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/api/v1/health/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/system/status").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/notifications/public-config").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/notifications/feed").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/notifications/fcm-token").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/placement/assessment").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/ai/sensei/evaluate").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/ai/exam/explain").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/ai/lesson-challenge").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/ai/daily-quest/generate").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/ai/appeals").permitAll()
                         .requestMatchers("/error").permitAll()
@@ -91,6 +95,7 @@ public class SecurityConfig {
                         // Shared endpoints for both USER and ADMIN
                         .requestMatchers("/api/v1/curriculum/**").hasAnyRole("USER", "ADMIN")
                         .requestMatchers("/api/v1/leaderboard/**").hasAnyRole("USER", "ADMIN")
+                        .requestMatchers("/api/v1/notifications/**").hasAnyRole("USER", "ADMIN")
 
                         // Role-based authorization
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")

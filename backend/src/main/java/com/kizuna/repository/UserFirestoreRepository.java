@@ -9,12 +9,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Repository
 public class UserFirestoreRepository {
 
     private final Firestore firestore;
     private static final String COLLECTION_NAME = "users";
+    private static final long TIMEOUT_SECONDS = 3;
 
     public UserFirestoreRepository(Firestore firestore) {
         this.firestore = firestore;
@@ -23,42 +25,77 @@ public class UserFirestoreRepository {
     // CREATE / UPDATE
     public String saveUser(User user) throws ExecutionException, InterruptedException {
         if (user.getId() == null || user.getId().isBlank()) {
-            user.setId(String.valueOf(System.currentTimeMillis()));
+            user.setId("usr_" + Long.toString(System.currentTimeMillis(), 36));
         }
-        firestore.collection(COLLECTION_NAME)
-                .document(user.getId())
-                .set(user).get();
-        return user.getId();
+        try {
+            firestore.collection(COLLECTION_NAME)
+                    .document(user.getId())
+                    .set(user).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            return user.getId();
+        } catch (TimeoutException e) {
+            throw new ExecutionException("Firestore saveUser timed out", e);
+        }
     }
 
     // READ ALL (GET)
     public List<User> getAllUsers() throws ExecutionException, InterruptedException {
-        ApiFuture<QuerySnapshot> future = firestore.collection(COLLECTION_NAME)
-                .whereEqualTo("isDeleted", false)
-                .get();
-        List<QueryDocumentSnapshot> documents = future.get().getDocuments();
-        List<User> users = new ArrayList<>();
-        for (DocumentSnapshot document : documents) {
-            User u = document.toObject(User.class);
-            if (u != null) {
-                if (u.getId() == null || u.getId().isBlank()) u.setId(document.getId());
-                users.add(u);
+        try {
+            ApiFuture<QuerySnapshot> future = firestore.collection(COLLECTION_NAME)
+                    .whereEqualTo("isDeleted", false)
+                    .get();
+            List<QueryDocumentSnapshot> documents = future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS).getDocuments();
+            List<User> users = new ArrayList<>();
+            for (DocumentSnapshot document : documents) {
+                User u = document.toObject(User.class);
+                if (u != null && !u.isDeleted()) {
+                    if (u.getId() == null || u.getId().isBlank()) u.setId(document.getId());
+                    users.add(u);
+                }
             }
+            return users;
+        } catch (TimeoutException e) {
+            throw new ExecutionException("Firestore getAllUsers timed out", e);
         }
-        return users;
     }
 
     // READ ONE (GET)
     public User getUserById(String id) throws ExecutionException, InterruptedException {
-        DocumentReference docRef = firestore.collection(COLLECTION_NAME).document(id);
-        ApiFuture<DocumentSnapshot> future = docRef.get();
-        DocumentSnapshot document = future.get();
-        if (document.exists()) {
-            User u = document.toObject(User.class);
-            if (u != null && (u.getId() == null || u.getId().isBlank())) {
-                u.setId(document.getId());
+        try {
+            DocumentReference docRef = firestore.collection(COLLECTION_NAME).document(id);
+            ApiFuture<DocumentSnapshot> future = docRef.get();
+            DocumentSnapshot document = future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            if (document.exists()) {
+                User u = document.toObject(User.class);
+                if (u != null && (u.getId() == null || u.getId().isBlank())) {
+                    u.setId(document.getId());
+                }
+                return u;
             }
-            return u;
+            return null;
+        } catch (TimeoutException e) {
+            throw new ExecutionException("Firestore getUserById timed out", e);
+        }
+    }
+
+    // FIND BY EMAIL (exact lowercase match)
+    public User findByEmail(String email) {
+        if (firestore == null || email == null || email.isBlank()) return null;
+        String clean = email.trim().toLowerCase();
+        try {
+            var snapEmail = firestore.collection(COLLECTION_NAME)
+                    .whereEqualTo("email", clean)
+                    .limit(1)
+                    .get()
+                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            if (!snapEmail.isEmpty()) {
+                DocumentSnapshot doc = snapEmail.getDocuments().get(0);
+                User u = doc.toObject(User.class);
+                if (u != null) {
+                    if (u.getId() == null || u.getId().isBlank()) u.setId(doc.getId());
+                    return u;
+                }
+            }
+        } catch (Exception ignored) {
         }
         return null;
     }
@@ -72,7 +109,7 @@ public class UserFirestoreRepository {
                     .whereEqualTo("email", clean)
                     .limit(1)
                     .get()
-                    .get(3, TimeUnit.SECONDS);
+                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
             if (!snapEmail.isEmpty()) {
                 DocumentSnapshot doc = snapEmail.getDocuments().get(0);
                 User u = doc.toObject(User.class);
@@ -85,7 +122,7 @@ public class UserFirestoreRepository {
                     .whereEqualTo("username", clean)
                     .limit(1)
                     .get()
-                    .get(3, TimeUnit.SECONDS);
+                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
             if (!snapUser.isEmpty()) {
                 DocumentSnapshot doc = snapUser.getDocuments().get(0);
                 User u = doc.toObject(User.class);
@@ -101,9 +138,13 @@ public class UserFirestoreRepository {
 
     // SOFT DELETE
     public void softDeleteUser(String id) throws ExecutionException, InterruptedException {
-        firestore.collection(COLLECTION_NAME)
-                .document(id)
-                .update("isDeleted", true)
-                .get();
+        try {
+            firestore.collection(COLLECTION_NAME)
+                    .document(id)
+                    .update("isDeleted", true)
+                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            throw new ExecutionException("Firestore softDeleteUser timed out", e);
+        }
     }
 }

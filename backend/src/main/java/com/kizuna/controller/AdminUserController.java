@@ -10,15 +10,18 @@ import com.kizuna.model.UserProgress;
 import com.kizuna.model.UserSrsItem;
 import com.kizuna.repository.*;
 import com.kizuna.security.UserPrincipal;
+import com.kizuna.util.UserValidationUtils;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/users")
@@ -89,8 +92,68 @@ public class AdminUserController {
     public ResponseEntity<ApiResponse<User>> createUser(
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestBody User user) {
+        String fullNameErr = UserValidationUtils.validateFullName(user.getFullName());
+        if (fullNameErr != null) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(ApiResponse.error(fullNameErr));
+        }
+
+        String emailErr = UserValidationUtils.validateEmail(user.getEmail());
+        if (emailErr != null) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(ApiResponse.error(emailErr));
+        }
+
+        String cleanEmail = user.getEmail().trim().toLowerCase();
+        String normalizedName = UserValidationUtils.normalizeFullName(user.getFullName());
+
+        // Kiểm tra trùng email trên cả in-memory lẫn Firestore (chỉ tính tài khoản chưa xóa mềm)
+        boolean emailExists = userRepository.findByEmail(cleanEmail)
+                .filter(existing -> !existing.isDeleted())
+                .isPresent();
+        if (!emailExists) {
+            try {
+                User fsExisting = userFirestoreRepository.findByEmail(cleanEmail);
+                if (fsExisting != null && !fsExisting.isDeleted()) {
+                    emailExists = true;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (emailExists) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiResponse.error("Địa chỉ email này đã tồn tại trong hệ thống. Vui lòng dùng email khác."));
+        }
+
+        String nowIso = Instant.now().toString();
+        user.setEmail(cleanEmail);
+        user.setFullName(normalizedName);
+        if (user.getUsername() == null || user.getUsername().isBlank()) {
+            user.setUsername(cleanEmail.substring(0, cleanEmail.indexOf('@')));
+        } else {
+            user.setUsername(user.getUsername().trim());
+        }
+        if (user.getRole() == null || user.getRole().isBlank()) {
+            user.setRole("ROLE_USER");
+        }
+        if (user.getLevel() == null || user.getLevel().isBlank()) {
+            user.setLevel("Tân binh");
+        }
+        user.setDeleted(false);
+        user.setEnabled(true);
+        user.setStatus("ACTIVE");
+        if (user.getCreatedAt() == null || user.getCreatedAt().isBlank()) {
+            user.setCreatedAt(nowIso);
+        }
+        user.setUpdatedAt(nowIso);
+
         try {
             String id = userFirestoreRepository.saveUser(user);
+            if (id == null || id.isBlank()) {
+                id = (user.getId() != null && !user.getId().isBlank())
+                        ? user.getId()
+                        : ("usr_" + Long.toString(System.currentTimeMillis(), 36) + "_" + UUID.randomUUID().toString().substring(0, 4));
+            }
             user.setId(id);
             userRepository.save(user);
             activityLogRepository.record(actor(principal), "USER_CREATE", "USER", id,
@@ -98,6 +161,9 @@ public class AdminUserController {
             return ResponseEntity.status(HttpStatus.CREATED)
                     .body(ApiResponse.success("Tạo người dùng mới thành công trên Firestore", user));
         } catch (Exception e) {
+            if (user.getId() == null || user.getId().isBlank()) {
+                user.setId("usr_" + Long.toString(System.currentTimeMillis(), 36) + "_" + UUID.randomUUID().toString().substring(0, 4));
+            }
             userRepository.save(user);
             activityLogRepository.record(actor(principal), "USER_CREATE", "USER", user.getId(),
                     "Tạo người dùng (bộ nhớ): " + user.getEmail());

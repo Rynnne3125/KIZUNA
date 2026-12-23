@@ -11,12 +11,14 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithCustomToken,
+  fetchSignInMethodsForEmail,
   updateProfile
 } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
 import { emailService, OFFICIAL_SENDER_EMAIL } from './emailService';
-import { validateEmail, validatePassword } from '../utils/authValidation';
+import { validateEmail, validateFullName, validatePassword } from '../utils/authValidation';
+import { fetchPublicSystemStatus } from './systemStatusService';
 
 export const ADMIN_EMAILS = [
   'banhbeothuy10@gmail.com',
@@ -83,28 +85,36 @@ async function requestBackendJwtLogin(
   return { token: null, firebaseCustomToken: null };
 }
 
-async function requestBackendJwtFromFirebase(fbUser: any): Promise<string | null> {
+async function requestBackendJwtFromFirebase(fbUser: any): Promise<{ token: string | null; forbiddenMessage?: string }> {
   try {
-    if (!fbUser || typeof fbUser.getIdToken !== 'function') return null;
+    if (!fbUser || typeof fbUser.getIdToken !== 'function') return { token: null };
     const idToken = await fbUser.getIdToken();
-    if (!idToken) return null;
+    if (!idToken) return { token: null };
     const res = await fetch(`${API_BASE_URL}/api/v1/auth/firebase-exchange`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken }),
       signal: AbortSignal.timeout(4000)
     });
-    if (!res.ok) return null;
+    if (res.status === 403) {
+      let msg = 'Hệ thống hiện đang tạm đóng cổng đăng ký tài khoản mới.';
+      try {
+        const errJson = await res.json();
+        if (errJson?.message) msg = errJson.message;
+      } catch {}
+      return { token: null, forbiddenMessage: msg };
+    }
+    if (!res.ok) return { token: null };
     const payload = await res.json();
     const jwt = payload?.data?.token;
     if (typeof jwt === 'string' && jwt.includes('.')) {
       localStorage.setItem(BACKEND_JWT_KEY, jwt);
-      return jwt;
+      return { token: jwt };
     }
   } catch {
     // Non-fatal fallback
   }
-  return null;
+  return { token: null };
 }
 // Chuẩn hóa role linh hoạt (hỗ trợ admin, ADMIN, ROLE_ADMIN,...)
 export function normalizeRole(rawRole: any): Role {
@@ -478,14 +488,101 @@ export const authService = {
   },
 
   /**
+   * Kiểm tra email đã tồn tại trong hệ thống hay chưa và kiểm tra cổng đăng ký mới có đang mở không.
+   */
+  async checkEmailAvailability(email: string): Promise<{ exists: boolean; allowNewRegistrations: boolean }> {
+    const clean = (email || '').trim().toLowerCase();
+    const sysStatus = await fetchPublicSystemStatus();
+    let allowNewRegistrations = sysStatus.allowNewRegistrations;
+
+    if (!clean) {
+      return { exists: false, allowNewRegistrations };
+    }
+
+    if (isAdminEmail(clean)) {
+      return { exists: true, allowNewRegistrations };
+    }
+
+    // 1. Kiểm tra trên Spring Boot Backend (có quyền truy cập đầy đủ DB/Firestore/Firebase Admin)
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/v1/auth/check-email?email=${encodeURIComponent(clean)}`, {
+          signal: AbortSignal.timeout(4000)
+        });
+        if (res.ok) {
+          const json = await res.json();
+          const data = json?.data;
+          if (data && typeof data.allowNewRegistrations === 'boolean') {
+            allowNewRegistrations = data.allowNewRegistrations;
+          }
+          if (data?.exists === true) {
+            return { exists: true, allowNewRegistrations };
+          }
+        }
+      } catch {
+        // Backend offline -> tiếp tục kiểm tra Firestore / Firebase Auth / localStorage
+      }
+    }
+
+    // 2. Kiểm tra trong Firestore (best-effort nếu quyền đọc cho phép)
+    if (db && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      try {
+        const snap = await getDocs(query(collection(db, 'users'), where('email', '==', clean), limit(1)));
+        if (!snap.empty) {
+          const docData = snap.docs[0].data();
+          if (!docData?.isDeleted) {
+            return { exists: true, allowNewRegistrations };
+          }
+        }
+      } catch {
+        // Firestore rules chặn anonymous read trên users — bỏ qua
+      }
+    }
+
+    // 3. Kiểm tra trên Firebase Auth (best-effort)
+    if (isFirebaseAuthReady && auth && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      try {
+        const methods = await fetchSignInMethodsForEmail(auth, clean);
+        if (Array.isArray(methods) && methods.length > 0) {
+          return { exists: true, allowNewRegistrations };
+        }
+      } catch {
+        // Bỏ qua nếu Email Enumeration Protection hoặc operation-not-allowed
+      }
+    }
+
+    // 4. Kiểm tra trong localStorage cache cục bộ
+    const registered = safeJsonParse<any[]>(localStorage.getItem('kizuna_registered_users'), []);
+    const existsLocal = registered.some(
+      (u: any) => !u?.isDeleted && String(u?.email || '').trim().toLowerCase() === clean
+    );
+
+    return { exists: existsLocal, allowNewRegistrations };
+  },
+
+  /**
    * Tạo và gửi mã OTP qua email thực tế từ phongtt.23it@vku.udn.vn đến email người dùng
    * Không trả mã OTP về cho client UI hiển thị để đảm bảo tính bảo mật thực thụ
    */
   async sendRegistrationOtp(email: string, fullName: string): Promise<{ success: boolean; sender: string; message: string }> {
+    const nameCheck = validateFullName(fullName);
+    if (!nameCheck.isValid) {
+      throw new Error(nameCheck.error || 'Họ và tên không hợp lệ.');
+    }
+
     const emailCheck = validateEmail(email);
     if (!emailCheck.isValid) {
       throw new Error(emailCheck.error || 'Địa chỉ email không hợp lệ.');
     }
+
+    const availability = await this.checkEmailAvailability(email);
+    if (!availability.allowNewRegistrations) {
+      throw new Error('Hệ thống hiện đang tạm đóng cổng đăng ký tài khoản mới. Vui lòng quay lại sau.');
+    }
+    if (availability.exists) {
+      throw new Error('Địa chỉ email này đã được đăng ký. Vui lòng đăng nhập hoặc sử dụng email khác.');
+    }
+
     const sender = OFFICIAL_SENDER_EMAIL;
     // Sinh mã ngẫu nhiên 6 chữ số
     const code = Math.floor(100000 + Math.random() * 900000).toString();
@@ -503,7 +600,7 @@ export const authService = {
     // Thực hiện gửi email thực tế qua emailService (EmailJS hoặc Spring Boot SMTP)
     const emailResult = await emailService.sendOtpEmail({
       toEmail: email.trim(),
-      toName: fullName.trim(),
+      toName: (nameCheck.normalized || fullName).trim(),
       otpCode: code
     });
 
@@ -517,7 +614,7 @@ export const authService = {
   /**
    * Xác thực mã OTP người dùng nhập vào từ hộp thư email
    */
-  verifyOtp(email: string, inputCode: string): { valid: boolean; error?: string } {
+  verifyOtp(email: string, inputCode: string, consume = true): { valid: boolean; error?: string } {
     const raw = localStorage.getItem(OTP_STORAGE_KEY);
     if (!raw) {
       return { valid: false, error: 'Chưa có mã OTP nào được yêu cầu hoặc phiên đã hết hạn. Vui lòng bấm gửi lại mã.' };
@@ -535,18 +632,27 @@ export const authService = {
         return { valid: false, error: 'Mã OTP không chính xác. Vui lòng kiểm tra lại email.' };
       }
 
-      // Xác thực thành công -> dọn dẹp mã OTP đã dùng
-      localStorage.removeItem(OTP_STORAGE_KEY);
+      if (consume) {
+        localStorage.removeItem(OTP_STORAGE_KEY);
+      }
       return { valid: true };
     } catch {
       return { valid: false, error: 'Lỗi xác thực mã OTP. Vui lòng thử lại.' };
     }
   },
 
+  clearPendingOtp() {
+    localStorage.removeItem(OTP_STORAGE_KEY);
+  },
+
   /**
-   * Đăng ký tài khoản qua Firebase Authentication (Email/Password) và đồng bộ hồ sơ Firestore 'users/{uid}'
+   * Đăng ký tài khoản mới (hỗ trợ Firebase Auth Email/Password và tự động fallback qua Backend /api/v1/auth/register + Custom Token)
    */
   async register(data: RegisterData): Promise<{ user: User; token: string }> {
+    const nameCheck = validateFullName(data.fullName);
+    if (!nameCheck.isValid) {
+      throw new Error(nameCheck.error || 'Họ và tên không hợp lệ.');
+    }
     const emailCheck = validateEmail(data.email);
     if (!emailCheck.isValid) {
       throw new Error(emailCheck.error || 'Địa chỉ email không hợp lệ.');
@@ -555,40 +661,120 @@ export const authService = {
     if (!pwdCheck.isValid) {
       throw new Error(pwdCheck.error || 'Mật khẩu chưa đáp ứng tiêu chuẩn bảo mật.');
     }
+
+    const normalizedFullName = nameCheck.normalized || data.fullName.trim();
     const role: Role = data.role || 'ROLE_USER';
     const emailClean = data.email.trim().toLowerCase();
-    const username = data.username?.trim() || emailClean.split('@')[0];
-    let userId = `usr_${Date.now().toString(36)}`;
-    let firebaseToken: string | null = null;
 
-    if (isFirebaseAuthReady && auth && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+    const availability = await this.checkEmailAvailability(emailClean);
+    if (!availability.allowNewRegistrations) {
+      throw new Error('Hệ thống hiện đang tạm đóng cổng đăng ký tài khoản mới. Vui lòng quay lại sau.');
+    }
+    if (availability.exists) {
+      throw new Error('Địa chỉ email này đã được đăng ký. Vui lòng đăng nhập hoặc sử dụng email khác.');
+    }
+
+    let username = data.username?.trim() || emailClean.split('@')[0];
+    let userId = `usr_${Date.now().toString(36)}`;
+    let authToken: string | null = null;
+    let authProvider: 'firebase_email' | 'backend' | 'local' = 'local';
+    let needsBackendRegister = false;
+
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+
+    if (isFirebaseAuthReady && auth && isOnline) {
       try {
         const cred = await createUserWithEmailAndPassword(auth, emailClean, data.password || '');
         userId = cred.user.uid;
-        await updateProfile(cred.user, { displayName: data.fullName.trim() }).catch(() => {});
-        firebaseToken = await requestBackendJwtFromFirebase(cred.user);
+        await updateProfile(cred.user, { displayName: normalizedFullName }).catch(() => {});
+        const exchange = await requestBackendJwtFromFirebase(cred.user);
+        if (exchange.forbiddenMessage) {
+          await signOut(auth).catch(() => {});
+          throw new Error(exchange.forbiddenMessage);
+        }
+        authToken = exchange.token;
+        authProvider = 'firebase_email';
       } catch (fbErr: any) {
         const code = fbErr?.code || '';
         if (code === 'auth/email-already-in-use') {
           throw new Error('Địa chỉ email này đã được đăng ký. Vui lòng đăng nhập.');
         }
         if (code === 'auth/weak-password') {
-          throw new Error('Mật khẩu chưa đủ mạnh (tối thiểu 6 ký tự).');
-        }
-        if (code === 'auth/operation-not-allowed') {
-          throw new Error('Phương thức Email/Mật khẩu chưa được bật trong Firebase Console > Authentication.');
+          throw new Error('Mật khẩu chưa đủ mạnh (tối thiểu 8 ký tự).');
         }
         if (code === 'auth/invalid-email') {
           throw new Error('Địa chỉ email không hợp lệ.');
         }
-        throw new Error(fbErr?.message || 'Đăng ký Firebase Authentication thất bại.');
+        if (
+          code === 'auth/operation-not-allowed' ||
+          code === 'auth/configuration-not-found' ||
+          code === 'auth/admin-restricted-operation'
+        ) {
+          // Email/Password provider chưa bật trên Firebase Console -> chuyển sang đăng ký chuẩn qua Backend + Custom Token
+          needsBackendRegister = true;
+        } else if (fbErr?.message && !code) {
+          throw fbErr;
+        } else {
+          needsBackendRegister = true;
+        }
+      }
+    } else {
+      needsBackendRegister = isOnline;
+    }
+
+    if (needsBackendRegister && isOnline) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/v1/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fullName: normalizedFullName,
+            email: emailClean,
+            password: data.password || ''
+          }),
+          signal: AbortSignal.timeout(5000)
+        });
+        const payload = await res.json().catch(() => null);
+        if (!res.ok) {
+          if (res.status === 400 || res.status === 403 || res.status === 409) {
+            throw new Error(payload?.message || 'Không thể đăng ký tài khoản. Vui lòng kiểm tra lại thông tin.');
+          }
+        } else if (payload?.data) {
+          const d = payload.data;
+          if (d.userId) userId = d.userId;
+          if (d.username) username = d.username;
+          if (typeof d.token === 'string' && d.token.includes('.')) {
+            localStorage.setItem(BACKEND_JWT_KEY, d.token);
+            authToken = d.token;
+          }
+          if (typeof d.firebaseCustomToken === 'string' && isFirebaseAuthReady && auth) {
+            try {
+              await signInWithCustomToken(auth, d.firebaseCustomToken);
+            } catch (ctErr) {
+              console.warn('[Firebase Auth] Custom token sign-in after register skipped:', ctErr);
+            }
+          }
+          authProvider = 'backend';
+        }
+      } catch (backendErr: any) {
+        if (
+          backendErr instanceof Error &&
+          (backendErr.message.includes('đã được đăng ký') ||
+            backendErr.message.includes('tạm đóng') ||
+            backendErr.message.includes('Họ và tên') ||
+            backendErr.message.includes('Mật khẩu') ||
+            backendErr.message.includes('email'))
+        ) {
+          throw backendErr;
+        }
+        console.warn('[Auth] Backend /api/v1/auth/register unreachable, falling back to local/Firestore:', backendErr);
       }
     }
 
     const newUser: User = {
       id: userId,
       username,
-      fullName: data.fullName.trim(),
+      fullName: normalizedFullName,
       email: emailClean,
       role,
       activePoints: 0,
@@ -601,13 +787,14 @@ export const authService = {
     const hashedPassword = await hashPassword(data.password || 'kizuna123');
 
     try {
-      if (db) {
+      if (db && authProvider !== 'backend') {
         await setDoc(doc(db, 'users', userId), {
           id: userId,
           username,
-          fullName: data.fullName.trim(),
+          fullName: normalizedFullName,
           email: emailClean,
-          authProvider: firebaseToken ? 'firebase_email' : 'local',
+          password: hashedPassword,
+          authProvider,
           role,
           activePoints: 0,
           totalXp: 0,
@@ -624,13 +811,22 @@ export const authService = {
     }
 
     const registered = safeJsonParse<any[]>(localStorage.getItem('kizuna_registered_users'), []);
-    registered.push({ ...newUser, password: hashedPassword });
+    const existingIdx = registered.findIndex(
+      (u: any) => String(u?.email || '').trim().toLowerCase() === emailClean || u?.id === userId
+    );
+    const localRecord = { ...newUser, password: hashedPassword, isDeleted: false };
+    if (existingIdx >= 0) {
+      registered[existingIdx] = localRecord;
+    } else {
+      registered.push(localRecord);
+    }
     localStorage.setItem('kizuna_registered_users', JSON.stringify(registered));
 
-    const token = firebaseToken || `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${btoa(
+    const token = authToken || `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${btoa(
       JSON.stringify({ sub: emailClean, role, exp: Date.now() + 86400000 })
     )}.mock_signature_${Date.now()}`;
 
+    this.clearPendingOtp();
     this.setSession(token, newUser);
     return { user: newUser, token };
   },
@@ -646,7 +842,7 @@ export const authService = {
       throw new Error('Vui lòng nhập địa chỉ email.');
     }
 
-    // 0. Ưu tiên Firebase Authentication Email/Password khi đang online
+    // 0. Ưu tiên Firebase Authentication Email/Password khi đang online, tự động fallback sang Backend JWT
     if (isFirebaseAuthReady && auth && emailInput.includes('@') && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
       try {
         const cred = await signInWithEmailAndPassword(auth, emailInput, password);
@@ -656,19 +852,43 @@ export const authService = {
         if (code === 'auth/too-many-requests') {
           throw new Error('Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau ít phút.');
         }
-        // Với tài khoản legacy (chỉ có trên Firestore/Backend), thử đổi lấy Firebase Custom Token qua Backend
-        if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/operation-not-allowed') {
+        // Với tài khoản legacy hoặc khi Firebase Email/Password chưa bật -> xác thực qua Backend
+        if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
           const backendAuth = await requestBackendJwtLogin(emailInput, password);
           if (backendAuth.firebaseCustomToken && auth.currentUser) {
             return await this.handleFirebaseUser(auth.currentUser);
+          }
+          if (backendAuth.token) {
+            // Đảm bảo không giữ phiên Firebase Auth cũ của tài khoản khác
+            if (auth.currentUser && auth.currentUser.email && auth.currentUser.email.trim().toLowerCase() !== emailInput) {
+              await signOut(auth).catch(() => {});
+            }
+            const role: Role = normalizeRole(backendAuth.role);
+            const username = backendAuth.username || emailInput.split('@')[0];
+            const backendUser: User = {
+              id: role === 'ROLE_ADMIN' && emailInput === 'banhbeothuy10@gmail.com' ? 'usr_admin_banhbeothuy10' : `usr_${username}`,
+              username,
+              fullName: role === 'ROLE_ADMIN' ? `${username} (Admin)` : username,
+              email: emailInput.includes('@') ? emailInput : `${username}@kizuna.com`,
+              role,
+              activePoints: role === 'ROLE_ADMIN' ? 9999 : 0,
+              totalXp: role === 'ROLE_ADMIN' ? 15000 : 0,
+              currentStreak: role === 'ROLE_ADMIN' ? 14 : 0,
+              level: role === 'ROLE_ADMIN' ? 'N1' : 'Tân binh',
+              avatarUrl: role === 'ROLE_ADMIN'
+                ? 'https://api.dicebear.com/7.x/bottts/svg?seed=admin'
+                : `https://api.dicebear.com/7.x/avataaars/svg?seed=${username}`
+            };
+            this.setSession(backendAuth.token, backendUser);
+            return { user: backendUser, token: backendAuth.token };
           }
         }
       }
     }
 
-    // 1. ƯU TIÊN 1: Tra cứu và xác thực trực tiếp từ Firestore collection 'users' (Dữ liệu thực tế mới nhất)
+    // 1. ƯU TIÊN 1: Tra cứu từ Firestore collection 'users' (chỉ khi đã có phiên Firebase Auth hoặc không dùng Firebase Auth)
     try {
-      if (db) {
+      if (db && (!isFirebaseAuthReady || Boolean(auth?.currentUser))) {
         const usersRef = collection(db, 'users');
         let matchedDoc: any = null;
         let matchedDocId: string = '';
@@ -858,6 +1078,9 @@ export const authService = {
    */
   async syncUserFromFirestore(emailOrId: string, force = false): Promise<User | null> {
     if (!db || !emailOrId) return null;
+    if (isFirebaseAuthReady && (!auth || !auth.currentUser)) {
+      return null;
+    }
 
     // Giảm tần suất đọc Firestore: Nếu vừa sync trong vòng 5 phút và đã có thông tin phiên, tái sử dụng currentUser
     const LAST_SYNC_KEY = 'kizuna_last_user_sync';
@@ -1040,7 +1263,18 @@ export const authService = {
         }
       }
     } else {
-      // Người dùng mới: Khởi tạo tài khoản với currentStreak = 0 (chỉ cộng khi làm bài tập)
+      // Người dùng mới: Kiểm tra cổng đăng ký mới có đang mở không (trừ tài khoản Admin)
+      if (!isAdmin) {
+        const sysStatus = await fetchPublicSystemStatus();
+        if (!sysStatus.allowNewRegistrations) {
+          if (auth) {
+            await signOut(auth).catch(() => {});
+          }
+          throw new Error('Hệ thống hiện đang tạm đóng cổng đăng ký tài khoản mới. Chỉ tài khoản đã tồn tại mới có thể đăng nhập.');
+        }
+      }
+
+      // Khởi tạo tài khoản với currentStreak = 0 (chỉ cộng khi làm bài tập)
       const role: Role = isAdmin ? 'ROLE_ADMIN' : 'ROLE_USER';
       const userId = fbUser.uid || `usr_g_${Date.now().toString(36)}`;
       const username = emailClean.split('@')[0];
@@ -1099,8 +1333,14 @@ export const authService = {
       // bỏ qua lỗi storage
     }
 
-    const backendJwt = await requestBackendJwtFromFirebase(fbUser);
-    const token = backendJwt || `token_google_${Date.now()}_${appUser.id}`;
+    const exchangeRes = await requestBackendJwtFromFirebase(fbUser);
+    if (exchangeRes.forbiddenMessage) {
+      if (auth) {
+        await signOut(auth).catch(() => {});
+      }
+      throw new Error(exchangeRes.forbiddenMessage);
+    }
+    const token = exchangeRes.token || `token_google_${Date.now()}_${appUser.id}`;
     this.setSession(token, appUser);
     window.dispatchEvent(new Event('kizuna_user_updated'));
     return { user: appUser, token };

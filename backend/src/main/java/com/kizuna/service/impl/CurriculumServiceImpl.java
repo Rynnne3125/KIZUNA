@@ -250,6 +250,11 @@ public class CurriculumServiceImpl implements CurriculumService {
         curriculumRepository.deleteGrammar(id);
     }
 
+    @Override
+    public List<GrammarItem> bulkImportGrammar(List<GrammarItem> items) {
+        return curriculumRepository.bulkSaveGrammar(items);
+    }
+
     // --- EXAMS ---
     @Override
     public List<JlptExam> getAllExams() {
@@ -269,8 +274,11 @@ public class CurriculumServiceImpl implements CurriculumService {
 
     @Override
     public JlptExam updateExam(String id, JlptExam exam) {
-        getExamById(id);
+        JlptExam existing = curriculumRepository.getExamById(id).orElse(null);
         exam.setId(id);
+        if (existing != null && (exam.getQuestionSets() == null) && existing.getQuestionSets() != null) {
+            exam.setQuestionSets(existing.getQuestionSets());
+        }
         return curriculumRepository.saveExam(exam);
     }
 

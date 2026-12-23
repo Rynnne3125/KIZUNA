@@ -8,6 +8,9 @@ public class LoginResponse {
     private String role;
     private long expiresIn;
     private String firebaseCustomToken;
+    private String userId;
+    private String fullName;
+    private String email;
 
     public LoginResponse() {
     }
@@ -70,5 +73,29 @@ public class LoginResponse {
 
     public void setFirebaseCustomToken(String firebaseCustomToken) {
         this.firebaseCustomToken = firebaseCustomToken;
+    }
+
+    public String getUserId() {
+        return userId;
+    }
+
+    public void setUserId(String userId) {
+        this.userId = userId;
+    }
+
+    public String getFullName() {
+        return fullName;
+    }
+
+    public void setFullName(String fullName) {
+        this.fullName = fullName;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
     }
 }

@@ -4,11 +4,13 @@ import {
   VocabularyItem, GrammarItem, KanjiDictionary, JlptExam,
   StudentDossierData, LearningAnalyticsData, MilestoneFunnelStep, KillerKnowledgeItem,
   AiPlacementMonitorData, AiRuntimeConfig, AiTelemetryEvent,
-  AntiCheatAnomaly, AdminActivityLog, SystemSettings, BackendConnectionStatus
+  AntiCheatAnomaly, AdminActivityLog, SystemSettings, BackendConnectionStatus,
+  NotificationCampaign, OneSignalConfigStatus
 } from '../types/adminTypes';
-import { db, firebaseConfig } from '../../config/firebase';
+import { db, auth, firebaseConfig } from '../../config/firebase';
 import { collection, getDocs, getDoc, setDoc, deleteDoc, doc, updateDoc, query, where, limit } from 'firebase/firestore';
 import { hashPassword, authService } from '../../user/services/authService';
+import { validateEmail, validateFullName } from '../../user/utils/authValidation';
 import { adminApiClient } from './adminApiClient';
 import { STAGES_CATALOG, MILESTONES_CATALOG } from '../../user/data/roadmapCatalog';
 import { shouldSkipFirestore, handleFirestoreError } from '../../user/utils/firestoreGuard';
@@ -20,6 +22,7 @@ import {
   FALLBACK_AI_AUDITS,
   ROOT_ADMIN_USER
 } from '../data/adminFallbackData';
+import type { Exam, QuestionSet } from '../../user/types/kizuna';
 
 const isFirestoreDummy =
   !db ||
@@ -48,6 +51,146 @@ const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
 const LOCAL_LOGS_KEY = 'kizuna_admin_activity_logs';
 const LOCAL_SETTINGS_KEY = 'kizuna_system_settings';
 const LOCAL_AI_CONFIG_KEY = 'kizuna_ai_runtime_config';
+const LOCAL_FALLBACK_AUDITS_KEY = 'kizuna_resolved_fallback_audits';
+const LOCAL_EXAM_DETAIL_PREFIX = 'kizuna_admin_exam_detail_';
+
+function normalizeQuestionSets(rawSets: any): QuestionSet[] {
+  if (!Array.isArray(rawSets)) return [];
+  return rawSets.map((qs: any, setIdx: number) => {
+    const rawQuestions = Array.isArray(qs?.questions) ? qs.questions : [];
+    const questions = rawQuestions.map((q: any, qIdx: number) => {
+      const rawOpts = Array.isArray(q?.options) ? q.options : [];
+      const options = rawOpts.map((opt: any, optIdx: number) => {
+        if (typeof opt === 'string') {
+          return { id: String(optIdx + 1), value: opt };
+        }
+        return {
+          id: String(opt?.id ?? optIdx + 1),
+          value: String(opt?.value ?? opt?.label ?? opt?.text ?? '')
+        };
+      });
+      return {
+        id: String(q?.id || `q_${setIdx + 1}_${qIdx + 1}`),
+        index: Number(q?.index ?? qIdx + 1),
+        question: String(q?.question || ''),
+        content: q?.content ? String(q.content) : '',
+        imageUrl: q?.imageUrl || null,
+        audioUrl: q?.audioUrl || null,
+        options: options.length > 0
+          ? options
+          : [
+              { id: '1', value: '' },
+              { id: '2', value: '' },
+              { id: '3', value: '' },
+              { id: '4', value: '' }
+            ],
+        correctAnswer: String(q?.correctAnswer ?? options[0]?.id ?? '1'),
+        explanation: String(q?.explanation || ''),
+        script: q?.script ? String(q.script) : '',
+        score: typeof q?.score === 'number' ? q.score : undefined
+      };
+    });
+    return {
+      id: String(qs?.id || `qs_${setIdx + 1}`),
+      index: Number(qs?.index ?? setIdx + 1),
+      title: String(qs?.title || `問題 ${setIdx + 1}`),
+      part: Number(qs?.part === 2 ? 2 : 1),
+      sectionCode: qs?.sectionCode ? String(qs.sectionCode) : undefined,
+      audioUrl: qs?.audioUrl || null,
+      imageUrl: qs?.imageUrl || null,
+      content: qs?.content ? String(qs.content) : '',
+      script: qs?.script ? String(qs.script) : '',
+      questionCount: questions.length,
+      questions
+    };
+  });
+}
+
+function buildStarterExamQuestionSets(exam: JlptExam): QuestionSet[] {
+  const level = String(exam.level || 'N5').toUpperCase();
+  const baseId = exam.id || 'exam';
+  return [
+    {
+      id: `${baseId}_qs_1`,
+      index: 1,
+      part: 1,
+      title: `問題 1：Chọn cách đọc / từ vựng phù hợp (${level})`,
+      content: '',
+      audioUrl: null,
+      imageUrl: null,
+      script: '',
+      questionCount: 2,
+      questions: [
+        {
+          id: `${baseId}_q_1`,
+          index: 1,
+          question: 'あした <u>ともだち</u> と えいが を みます。',
+          content: '',
+          options: [
+            { id: '1', value: '友達' },
+            { id: '2', value: '先生' },
+            { id: '3', value: '学生' },
+            { id: '4', value: '家族' }
+          ],
+          correctAnswer: '1',
+          explanation: '「ともだち」 được viết bằng chữ Hán là 友達 (bạn bè).'
+        },
+        {
+          id: `${baseId}_q_2`,
+          index: 2,
+          question: 'まいにち 7じ（　　）おきます。',
+          content: '',
+          options: [
+            { id: '1', value: 'を' },
+            { id: '2', value: 'に' },
+            { id: '3', value: 'で' },
+            { id: '4', value: 'へ' }
+          ],
+          correctAnswer: '2',
+          explanation: 'Trợ từ に đi sau mốc thời gian cụ thể (7 giờ) để chỉ thời điểm hành động xảy ra.'
+        }
+      ]
+    },
+    {
+      id: `${baseId}_qs_2`,
+      index: 2,
+      part: 1,
+      title: `問題 2：Đọc hiểu đoạn văn ngắn (${level})`,
+      content: 'わたしは まいしゅう どようびに としょかんへ いきます。そこで にほんごの ほんを よみます。',
+      audioUrl: null,
+      imageUrl: null,
+      script: '',
+      questionCount: 1,
+      questions: [
+        {
+          id: `${baseId}_q_3`,
+          index: 3,
+          question: 'このひとは どようびに どこへ いきますか。',
+          content: '',
+          options: [
+            { id: '1', value: 'がっこう' },
+            { id: '2', value: 'としょかん' },
+            { id: '3', value: 'びょういん' },
+            { id: '4', value: 'こうえん' }
+          ],
+          correctAnswer: '2',
+          explanation: 'Đoạn văn ghi rõ 「どようびに としょかんへ いきます」 (Thứ Bảy đi đến thư viện).'
+        }
+      ]
+    }
+  ];
+}
+
+function hasFirebaseAuthUser(): boolean {
+  const fbUser = auth?.currentUser;
+  if (!fbUser) return false;
+  const sessionUser = authService.getCurrentUser();
+  if (!sessionUser) return true;
+  const fbEmail = (fbUser.email || '').trim().toLowerCase();
+  const sessEmail = (sessionUser.email || '').trim().toLowerCase();
+  if (!fbEmail) return true;
+  return !sessEmail || fbEmail === sessEmail;
+}
 
 async function withFirestoreTimeout<T>(promise: Promise<T>, timeoutMs = 15000): Promise<T> {
   if (isFirestoreDummy || shouldSkipFirestore()) {
@@ -72,7 +215,7 @@ async function withFirestoreTimeout<T>(promise: Promise<T>, timeoutMs = 15000): 
 }
 
 async function safeFirestoreWrite(writePromiseFactory: () => Promise<any>): Promise<void> {
-  if (isFirestoreDummy || shouldSkipFirestore()) return;
+  if (isFirestoreDummy || shouldSkipFirestore() || !hasFirebaseAuthUser()) return;
   try {
     await withFirestoreTimeout(writePromiseFactory(), 10000);
   } catch (e) {
@@ -83,6 +226,8 @@ async function safeFirestoreWrite(writePromiseFactory: () => Promise<any>): Prom
 
 async function fetchCollectionData<T>(collectionName: string, queryLimit: number = 0): Promise<T[]> {
   if (isFirestoreDummy || shouldSkipFirestore()) return [];
+  // Mọi collection trừ system_config đều yêu cầu Firebase Auth session theo firestore.rules
+  if (collectionName !== 'system_config' && !hasFirebaseAuthUser()) return [];
   try {
     const colRef = collection(db, collectionName);
     // Bảo vệ Quota: Giới hạn an toàn mặc định cho các collection kích thước lớn
@@ -222,6 +367,30 @@ function scanAnomaliesLocally(users: AdminUser[]): AntiCheatAnomaly[] {
   return anomalies.sort((a, b) => b.riskScore - a.riskScore);
 }
 
+function sanitizeGrammarMeta(raw?: string | null): string {
+  const str = String(raw ?? '').trim();
+  if (!str) return '';
+  if (!str.includes('[INFO]')) return str;
+  return str
+    .split('|')
+    .map(part => part.replace(/\[INFO\]/g, '').trim())
+    .filter(Boolean)
+    .join(' | ');
+}
+
+function normalizeGrammarItem(item: GrammarItem): GrammarItem {
+  return {
+    ...item,
+    nuanceReason: sanitizeGrammarMeta(item.nuanceReason)
+  };
+}
+
+function parseTimestampMs(raw?: string | null): number {
+  if (!raw) return 0;
+  const ms = Date.parse(String(raw));
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
 export const adminService = {
   fetchCollectionData,
 
@@ -349,9 +518,19 @@ export const adminService = {
     totalXp?: number;
     activePoints?: number;
   }): Promise<AdminUser> {
+    const nameCheck = validateFullName(payload.fullName);
+    if (!nameCheck.isValid) {
+      throw new Error(nameCheck.error || 'Họ và tên không hợp lệ.');
+    }
+    const emailCheck = validateEmail(payload.email);
+    if (!emailCheck.isValid) {
+      throw new Error(emailCheck.error || 'Địa chỉ email không hợp lệ.');
+    }
+
     const emailClean = payload.email.trim().toLowerCase();
+    const normalizedName = nameCheck.normalized || payload.fullName.trim();
     const username = emailClean.split('@')[0];
-    const userId = `usr_${Date.now().toString(36)}`;
+    const userId = `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const fallbackRandom = Math.random().toString(36).slice(-8);
     const hashedPassword = await hashPassword(payload.password || fallbackRandom);
     const nowIso = new Date().toISOString();
@@ -359,7 +538,7 @@ export const adminService = {
     const newUser: AdminUser = {
       id: userId,
       username,
-      fullName: payload.fullName.trim(),
+      fullName: normalizedName,
       email: emailClean,
       password: hashedPassword,
       role: payload.role || 'ROLE_USER',
@@ -377,15 +556,83 @@ export const adminService = {
       updatedAt: nowIso
     };
 
+    const syncLocalUserCache = (u: AdminUser) => {
+      try {
+        const raw = localStorage.getItem('kizuna_registered_users');
+        const list: any[] = raw ? JSON.parse(raw) : [];
+        const idx = list.findIndex(
+          (item: any) => String(item?.email || '').trim().toLowerCase() === emailClean || item?.id === u.id
+        );
+        const rec = { ...u, password: hashedPassword, isDeleted: false };
+        if (idx >= 0) list[idx] = rec;
+        else list.push(rec);
+        localStorage.setItem('kizuna_registered_users', JSON.stringify(list));
+      } catch {}
+    };
+
+    // 1. Ưu tiên gọi Backend Spring Boot API
     const apiRes = await adminApiClient.request<AdminUser>('/api/v1/admin/users', {
       method: 'POST',
       body: newUser
     });
+
     if (apiRes.ok && apiRes.data) {
-      return apiRes.data;
+      const created: AdminUser = { ...newUser, ...apiRes.data, email: emailClean, fullName: normalizedName };
+      // Đồng bộ bổ sung vào Firestore (trường hợp backend chạy chế độ bộ nhớ không có service account) & cache cục bộ
+      if (!isFirestoreDummy) {
+        safeFirestoreWrite(() => setDoc(doc(db, 'users', created.id), { ...created, password: hashedPassword, isDeleted: false }, { merge: true })).catch(() => {});
+      }
+      syncLocalUserCache(created);
+      return created;
     }
 
-    await safeFirestoreWrite(() => setDoc(doc(db, 'users', userId), newUser));
+    // Nếu Backend trả về lỗi nghiệp vụ (trùng email, sai định dạng, thiếu quyền) -> báo lỗi ngay, không fallback tạo trùng
+    if (apiRes.ok === false && apiRes.status && [400, 403, 409, 422].includes(apiRes.status)) {
+      throw new Error(apiRes.error || 'Không thể tạo người dùng. Vui lòng kiểm tra lại thông tin.');
+    }
+
+    // 2. Fallback Firestore trực tiếp khi Backend ngoại tuyến / chưa có JWT Backend
+    if (!isFirestoreDummy && hasFirebaseAuthUser()) {
+      try {
+        const dupSnap = await withFirestoreTimeout(
+          getDocs(query(collection(db, 'users'), where('email', '==', emailClean), limit(1))),
+          6000
+        );
+        if (!dupSnap.empty && !dupSnap.docs[0].data()?.isDeleted) {
+          throw new Error('Địa chỉ email này đã tồn tại trong hệ thống. Vui lòng dùng email khác.');
+        }
+      } catch (dupErr: any) {
+        if (dupErr instanceof Error && dupErr.message.includes('đã tồn tại')) {
+          throw dupErr;
+        }
+      }
+
+      try {
+        await safeFirestoreWrite(() => setDoc(doc(db, 'users', userId), newUser));
+      } catch (fsErr: any) {
+        const code = String(fsErr?.code || fsErr?.message || '').toLowerCase();
+        if (code.includes('permission') || code.includes('insufficient')) {
+          throw new Error(
+            'Không đủ quyền tạo người dùng trực tiếp trên Firestore. Hãy đảm bảo bạn đã đăng nhập bằng tài khoản Quản trị viên (Admin), đã deploy firestore.rules mới nhất hoặc khởi động Backend.'
+          );
+        }
+        throw new Error(fsErr?.message || 'Không thể lưu người dùng mới lên Firestore.');
+      }
+    } else {
+      // Kiểm tra trùng email trong localStorage khi không có cả Backend lẫn Firestore
+      try {
+        const existingLocal: any[] = JSON.parse(localStorage.getItem('kizuna_registered_users') || '[]');
+        if (existingLocal.some(u => !u?.isDeleted && String(u?.email || '').trim().toLowerCase() === emailClean)) {
+          throw new Error('Địa chỉ email này đã tồn tại trong hệ thống. Vui lòng dùng email khác.');
+        }
+      } catch (localDupErr: any) {
+        if (localDupErr instanceof Error && localDupErr.message.includes('đã tồn tại')) {
+          throw localDupErr;
+        }
+      }
+    }
+
+    syncLocalUserCache(newUser);
     await this.recordActivityLog('USER_CREATE', 'USER', userId, `Tạo người dùng ${emailClean} (${newUser.role})`);
     return newUser;
   },
@@ -794,7 +1041,7 @@ export const adminService = {
       }
     }
 
-    if (!isFirestoreDummy) {
+    if (!isFirestoreDummy && hasFirebaseAuthUser()) {
       try {
         const userSnap = await withFirestoreTimeout(getDoc(doc(db, 'users', user.id)), 8000);
         if (userSnap.exists()) {
@@ -838,7 +1085,18 @@ export const adminService = {
       ...(apiRes.ok && Array.isArray(apiRes.data) ? apiRes.data : []),
       ...fsAudits
     ];
-    const sourceList = rawList.length > 0 ? rawList : FALLBACK_AI_AUDITS;
+
+    let fallbackList = FALLBACK_AI_AUDITS;
+    try {
+      const savedOverrides: Record<string, Partial<AiEvaluationAudit>> = JSON.parse(
+        localStorage.getItem(LOCAL_FALLBACK_AUDITS_KEY) || '{}'
+      );
+      fallbackList = FALLBACK_AI_AUDITS.map(item =>
+        savedOverrides[item.id] ? { ...item, ...savedOverrides[item.id] } : item
+      );
+    } catch {}
+
+    const sourceList = rawList.length > 0 ? rawList : fallbackList;
 
     const map = new Map<string, AiEvaluationAudit>();
     for (const item of sourceList) {
@@ -871,6 +1129,38 @@ export const adminService = {
     const normalizedStatus = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
     const nowIso = new Date().toISOString();
     const adminName = getCurrentAdminName();
+    const isFallbackDemoAudit = String(audit.id || '').startsWith('audit_fb_');
+
+    if (isFallbackDemoAudit) {
+      const resolvedFallback: AiEvaluationAudit = {
+        ...audit,
+        status: normalizedStatus,
+        adminNote,
+        resolvedBy: adminName,
+        bonusPointsAwarded: decision === 'APPROVE' ? bonusPoints : 0,
+        reviewedAt: nowIso
+      };
+      try {
+        const existing: Record<string, Partial<AiEvaluationAudit>> = JSON.parse(
+          localStorage.getItem(LOCAL_FALLBACK_AUDITS_KEY) || '{}'
+        );
+        existing[audit.id] = {
+          status: normalizedStatus,
+          adminNote,
+          resolvedBy: adminName,
+          bonusPointsAwarded: decision === 'APPROVE' ? bonusPoints : 0,
+          reviewedAt: nowIso
+        };
+        localStorage.setItem(LOCAL_FALLBACK_AUDITS_KEY, JSON.stringify(existing));
+      } catch {}
+      await this.recordActivityLog(
+        `AI_AUDIT_${normalizedStatus}`,
+        'AI_AUDIT',
+        audit.id,
+        `Phúc khảo khiếu nại mẫu @${audit.username || 'user'} -> ${normalizedStatus}${decision === 'APPROVE' ? ` (+${bonusPoints} AP)` : ''}`
+      );
+      return resolvedFallback;
+    }
 
     const apiRes = await adminApiClient.request<AiEvaluationAudit>(
       `/api/v1/admin/ai/audit-queue/${encodeURIComponent(audit.id)}/resolve`,
@@ -1000,10 +1290,29 @@ export const adminService = {
 
     try {
       localStorage.setItem(LOCAL_AI_CONFIG_KEY, JSON.stringify(merged));
+      if (typeof updates.senseiEnabled === 'boolean') {
+        const rawSettings = localStorage.getItem(LOCAL_SETTINGS_KEY);
+        const parsedSettings = rawSettings ? JSON.parse(rawSettings) : { ...DEFAULT_SYSTEM_SETTINGS };
+        const syncedSettings = {
+          ...DEFAULT_SYSTEM_SETTINGS,
+          ...parsedSettings,
+          aiSenseiEnabled: updates.senseiEnabled,
+          updatedAt: merged.updatedAt
+        };
+        localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(syncedSettings));
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('kizuna_system_settings_updated', { detail: syncedSettings }));
+        }
+      }
     } catch {}
 
     if (!isFirestoreDummy) {
       safeFirestoreWrite(() => setDoc(doc(db, 'system_config', 'ai_config'), merged, { merge: true })).catch(() => {});
+      if (typeof updates.senseiEnabled === 'boolean') {
+        safeFirestoreWrite(() =>
+          setDoc(doc(db, 'system_config', 'settings'), { aiSenseiEnabled: updates.senseiEnabled, updatedAt: merged.updatedAt }, { merge: true })
+        ).catch(() => {});
+      }
     }
 
     if (!apiRes.ok) {
@@ -1190,46 +1499,101 @@ export const adminService = {
   async getSystemSettings(): Promise<SystemSettings> {
     const apiRes = await adminApiClient.request<SystemSettings>('/api/v1/admin/settings');
     if (apiRes.ok && apiRes.data) {
+      const normalized: SystemSettings = {
+        ...DEFAULT_SYSTEM_SETTINGS,
+        ...apiRes.data,
+        maintenanceMode: Boolean(apiRes.data.maintenanceMode),
+        allowNewRegistrations: apiRes.data.allowNewRegistrations !== false,
+        aiSenseiEnabled: apiRes.data.aiSenseiEnabled !== false
+      };
       try {
-        localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(apiRes.data));
+        localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(normalized));
       } catch {}
-      return apiRes.data;
+      return normalized;
     }
 
+    let fsSettings: SystemSettings | null = null;
     if (!isFirestoreDummy) {
       try {
         const snap = await withFirestoreTimeout(getDoc(doc(db, 'system_config', 'settings')), 6000);
         if (snap.exists()) {
-          return { ...DEFAULT_SYSTEM_SETTINGS, ...(snap.data() as Partial<SystemSettings>) };
+          const data = snap.data() as Partial<SystemSettings>;
+          fsSettings = {
+            ...DEFAULT_SYSTEM_SETTINGS,
+            ...data,
+            maintenanceMode: Boolean(data.maintenanceMode),
+            allowNewRegistrations: data.allowNewRegistrations !== false,
+            aiSenseiEnabled: data.aiSenseiEnabled !== false
+          };
         }
       } catch {}
     }
 
+    let localSettings: SystemSettings | null = null;
     try {
       const local = localStorage.getItem(LOCAL_SETTINGS_KEY);
-      if (local) return { ...DEFAULT_SYSTEM_SETTINGS, ...JSON.parse(local) };
+      if (local) {
+        const parsed = JSON.parse(local) as Partial<SystemSettings>;
+        localSettings = {
+          ...DEFAULT_SYSTEM_SETTINGS,
+          ...parsed,
+          maintenanceMode: Boolean(parsed.maintenanceMode),
+          allowNewRegistrations: parsed.allowNewRegistrations !== false,
+          aiSenseiEnabled: parsed.aiSenseiEnabled !== false
+        };
+      }
     } catch {}
-    return DEFAULT_SYSTEM_SETTINGS;
+
+    if (fsSettings && localSettings) {
+      return parseTimestampMs(localSettings.updatedAt) > parseTimestampMs(fsSettings.updatedAt)
+        ? localSettings
+        : fsSettings;
+    }
+
+    return fsSettings || localSettings || { ...DEFAULT_SYSTEM_SETTINGS };
   },
 
   async updateSystemSettings(settings: SystemSettings): Promise<SystemSettings> {
+    const cleanPayload: SystemSettings = {
+      maintenanceMode: Boolean(settings.maintenanceMode),
+      maintenanceMessage: (settings.maintenanceMessage || DEFAULT_SYSTEM_SETTINGS.maintenanceMessage).trim(),
+      allowNewRegistrations: Boolean(settings.allowNewRegistrations),
+      aiSenseiEnabled: Boolean(settings.aiSenseiEnabled)
+    };
+
     const apiRes = await adminApiClient.request<SystemSettings>('/api/v1/admin/settings', {
       method: 'PUT',
-      body: settings
+      body: cleanPayload
     });
 
     const next: SystemSettings = {
-      ...settings,
-      updatedBy: getCurrentAdminName(),
-      updatedAt: new Date().toISOString()
+      ...cleanPayload,
+      ...(apiRes.ok && apiRes.data ? apiRes.data : {}),
+      maintenanceMode: apiRes.ok && apiRes.data ? Boolean(apiRes.data.maintenanceMode) : cleanPayload.maintenanceMode,
+      allowNewRegistrations: apiRes.ok && apiRes.data ? apiRes.data.allowNewRegistrations !== false : cleanPayload.allowNewRegistrations,
+      aiSenseiEnabled: apiRes.ok && apiRes.data ? apiRes.data.aiSenseiEnabled !== false : cleanPayload.aiSenseiEnabled,
+      updatedBy: (apiRes.ok && apiRes.data?.updatedBy) || getCurrentAdminName(),
+      updatedAt: (apiRes.ok && apiRes.data?.updatedAt) || new Date().toISOString()
     };
 
     try {
       localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(next));
+      const rawAi = localStorage.getItem(LOCAL_AI_CONFIG_KEY);
+      if (rawAi) {
+        const parsedAi = JSON.parse(rawAi);
+        localStorage.setItem(LOCAL_AI_CONFIG_KEY, JSON.stringify({ ...parsedAi, senseiEnabled: next.aiSenseiEnabled }));
+      }
     } catch {}
 
     if (!isFirestoreDummy) {
-      safeFirestoreWrite(() => setDoc(doc(db, 'system_config', 'settings'), next, { merge: true })).catch(() => {});
+      try {
+        await safeFirestoreWrite(() => setDoc(doc(db, 'system_config', 'settings'), next, { merge: true }));
+        await safeFirestoreWrite(() =>
+          setDoc(doc(db, 'system_config', 'ai_config'), { senseiEnabled: next.aiSenseiEnabled, updatedAt: next.updatedAt }, { merge: true })
+        ).catch(() => {});
+      } catch (fsErr) {
+        console.warn('[AdminService] Firestore write for system_config/settings skipped:', fsErr);
+      }
     }
 
     if (!apiRes.ok) {
@@ -1237,11 +1601,15 @@ export const adminService = {
         'SYSTEM_SETTINGS_UPDATE',
         'SYSTEM',
         'settings',
-        `Cập nhật hệ thống: maintenanceMode=${next.maintenanceMode}, allowNewRegistrations=${next.allowNewRegistrations}`
+        `Cập nhật hệ thống: maintenanceMode=${next.maintenanceMode}, allowNewRegistrations=${next.allowNewRegistrations}, aiSenseiEnabled=${next.aiSenseiEnabled}`
       );
     }
 
-    return apiRes.ok && apiRes.data ? apiRes.data : next;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('kizuna_system_settings_updated', { detail: next }));
+    }
+
+    return next;
   },
 
   // =========================================================================
@@ -1490,7 +1858,7 @@ export const adminService = {
     if (apiRes.ok && Array.isArray(apiRes.data) && apiRes.data.length > 0) {
       return apiRes.data.sort((a, b) => (a.stepIndex || 0) - (b.stepIndex || 0));
     }
-    if (!isFirestoreDummy) {
+    if (!isFirestoreDummy && hasFirebaseAuthUser()) {
       try {
         const q = query(collection(db, 'milestone_quests'), where('milestoneId', '==', milestoneId));
         const snap = await withFirestoreTimeout(getDocs(q), 10000);
@@ -1575,7 +1943,7 @@ export const adminService = {
       }
     }
 
-    if (!isFirestoreDummy && !shouldSkipFirestore()) {
+    if (!isFirestoreDummy && !shouldSkipFirestore() && hasFirebaseAuthUser()) {
       try {
         if (vocabList.length === 0) {
           const qV = query(collection(db, 'vocabulary_items'), where('milestoneId', '==', milestoneId), limit(50));
@@ -1809,10 +2177,10 @@ export const adminService = {
   async getGrammar(): Promise<GrammarItem[]> {
     const apiRes = await adminApiClient.request<GrammarItem[]>('/api/v1/admin/grammar');
     if (apiRes.ok && Array.isArray(apiRes.data) && apiRes.data.length > 0) {
-      return apiRes.data;
+      return apiRes.data.map(normalizeGrammarItem);
     }
     const fsList = await fetchCollectionData<GrammarItem>('grammar_items', 100);
-    if (fsList.length > 0) return fsList;
+    if (fsList.length > 0) return fsList.map(normalizeGrammarItem);
     return FALLBACK_GRAMMAR;
   },
 
@@ -1828,7 +2196,7 @@ export const adminService = {
       titleVi,
       meaning: titleVi,
       explanation: (payload.explanation || titleVi).trim(),
-      nuanceReason: payload.nuanceReason?.trim() || '',
+      nuanceReason: sanitizeGrammarMeta(payload.nuanceReason),
       masterExampleJp: payload.masterExampleJp?.trim() || '',
       masterExampleVi: payload.masterExampleVi?.trim() || '',
       level,
@@ -1860,6 +2228,7 @@ export const adminService = {
         title: pattern,
         titleVi,
         meaning: titleVi,
+        nuanceReason: sanitizeGrammarMeta(updates.nuanceReason),
         level,
         jlptLevel: level,
         updatedAt: new Date().toISOString()
@@ -1897,6 +2266,50 @@ export const adminService = {
     } catch {
       return false;
     }
+  },
+
+  async bulkImportGrammar(items: Array<Partial<GrammarItem>>): Promise<GrammarItem[]> {
+    const prepared: GrammarItem[] = items
+      .filter(i => (i.pattern || i.title || '').trim().length > 0)
+      .map((i, idx) => {
+        const pattern = (i.pattern || i.title || '').trim();
+        const titleVi = (i.titleVi || i.meaning || '').trim();
+        const level = (i.level || i.jlptLevel || 'N5').toUpperCase();
+        return {
+          id: i.id?.trim() || `gram_csv_${Date.now().toString(36)}_${idx}`,
+          pattern,
+          title: pattern,
+          titleVi,
+          meaning: titleVi,
+          explanation: (i.explanation || titleVi).trim(),
+          nuanceReason: sanitizeGrammarMeta(i.nuanceReason),
+          masterExampleJp: i.masterExampleJp?.trim() || '',
+          masterExampleVi: i.masterExampleVi?.trim() || '',
+          level,
+          jlptLevel: level,
+          milestoneId: i.milestoneId?.trim() || '',
+          updatedAt: new Date().toISOString()
+        };
+      });
+
+    if (prepared.length === 0) return [];
+
+    const apiRes = await adminApiClient.request<{ importedCount: number; items: GrammarItem[] }>(
+      '/api/v1/admin/grammar/bulk',
+      { method: 'POST', body: prepared, timeoutMs: 15000 }
+    );
+
+    if (!isFirestoreDummy) {
+      await Promise.allSettled(
+        prepared.map(item => safeFirestoreWrite(() => setDoc(doc(db, 'grammar_items', item.id), item, { merge: true })))
+      );
+    }
+
+    if (!apiRes.ok) {
+      await this.recordActivityLog('GRAMMAR_BULK_IMPORT', 'GRAMMAR', 'bulk', `Nhập hàng loạt ${prepared.length} mẫu ngữ pháp qua CSV`);
+    }
+
+    return apiRes.ok && apiRes.data?.items ? apiRes.data.items.map(normalizeGrammarItem) : prepared;
   },
 
   async getKanji(): Promise<KanjiDictionary[]> {
@@ -2048,9 +2461,215 @@ export const adminService = {
     if (apiRes.ok && Array.isArray(apiRes.data) && apiRes.data.length > 0) {
       return apiRes.data;
     }
-    const fsList = await fetchCollectionData<JlptExam>('jlpt_exam_catalog', 50);
+    const fsList = await fetchCollectionData<JlptExam>('jlpt_exam_catalog', 200);
     if (fsList.length > 0) return fsList;
     return FALLBACK_EXAMS;
+  },
+
+  async getExamDetail(examSummary: JlptExam): Promise<{ exam: Exam; source: 'backend' | 'firestore' | 'local' | 'starter' }> {
+    const id = examSummary.id;
+    const baseExam: Exam = {
+      id,
+      label: String(examSummary.label || examSummary.title || id),
+      level: String(examSummary.level || 'N5').toUpperCase(),
+      type: String(examSummary.type || `jlpt-${String(examSummary.level || 'N5').toLowerCase()}`),
+      year: examSummary.year ?? new Date().getFullYear(),
+      month: examSummary.month ?? 7,
+      durationMinutes: Number(examSummary.durationMinutes || 105),
+      totalQuestions: Number(examSummary.totalQuestions ?? examSummary.questionCount ?? 0),
+      actualQuestionCount: Number(examSummary.actualQuestionCount ?? examSummary.totalQuestions ?? 0),
+      audioUrl: examSummary.audioUrl || '',
+      explanationCount: Number(examSummary.explanationCount ?? 0),
+      questionSets: []
+    };
+
+    const hasSets = (obj: any) =>
+      Array.isArray(obj?.questionSets) &&
+      obj.questionSets.length > 0;
+
+    // 1. Check localStorage override if Admin already saved edits offline
+    let localDraft: Exam | null = null;
+    try {
+      const raw = localStorage.getItem(`${LOCAL_EXAM_DETAIL_PREFIX}${id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (hasSets(parsed)) {
+          localDraft = { ...baseExam, ...parsed, questionSets: normalizeQuestionSets(parsed.questionSets) };
+        }
+      }
+    } catch {}
+
+    // 2. Try Backend GET /api/v1/admin/exams/{id}
+    const apiRes = await adminApiClient.request<any>(`/api/v1/admin/exams/${encodeURIComponent(id)}`);
+    if (apiRes.ok && apiRes.data && hasSets(apiRes.data)) {
+      const normalized = normalizeQuestionSets(apiRes.data.questionSets);
+      return {
+        exam: { ...baseExam, ...apiRes.data, id, label: apiRes.data.label || apiRes.data.title || baseExam.label, questionSets: normalized },
+        source: 'backend'
+      };
+    }
+
+    // 3. Try Firestore jlpt_exams/{id} when signed in with Firebase Auth
+    if (!isFirestoreDummy && hasFirebaseAuthUser()) {
+      try {
+        const snap = await withFirestoreTimeout(getDoc(doc(db, 'jlpt_exams', id)), 10000);
+        if (snap.exists()) {
+          const data: any = snap.data();
+          if (hasSets(data)) {
+            const normalized = normalizeQuestionSets(data.questionSets);
+            return {
+              exam: { ...baseExam, ...data, id: snap.id, label: data.label || data.title || baseExam.label, questionSets: normalized },
+              source: 'firestore'
+            };
+          }
+        }
+      } catch (e) {
+        console.warn(`[AdminService] Không thể tải jlpt_exams/${id}:`, e);
+      }
+    }
+
+    // 4. Use local saved draft if present
+    if (localDraft) {
+      return { exam: localDraft, source: 'local' };
+    }
+
+    // 5. Fallback to starter editable structure
+    const starterSets = buildStarterExamQuestionSets(examSummary);
+    const totalStarterQ = starterSets.reduce((acc, s) => acc + s.questions.length, 0);
+    return {
+      exam: {
+        ...baseExam,
+        totalQuestions: baseExam.totalQuestions || totalStarterQ,
+        actualQuestionCount: totalStarterQ,
+        questionSets: starterSets
+      },
+      source: 'starter'
+    };
+  },
+
+  async saveExamDetail(examId: string, fullExam: Exam): Promise<{ ok: boolean; exam: JlptExam; persistedTo: string[] }> {
+    const normalizedSets = normalizeQuestionSets(fullExam.questionSets || []);
+    let totalQuestions = 0;
+    let explanationCount = 0;
+    normalizedSets.forEach((qs, sIdx) => {
+      qs.index = sIdx + 1;
+      qs.questionCount = qs.questions.length;
+      qs.questions.forEach((q, qIdx) => {
+        totalQuestions += 1;
+        q.index = totalQuestions;
+        if (q.explanation && q.explanation.trim().length > 0) {
+          explanationCount += 1;
+        }
+        if (!q.id) q.id = `${examId}_q_${sIdx + 1}_${qIdx + 1}`;
+      });
+    });
+
+    const label = (fullExam.label || examId).trim();
+    const level = String(fullExam.level || 'N5').toUpperCase();
+    const nowIso = new Date().toISOString();
+
+    const fullPayload: Exam & { title: string; questionCount: number; updatedAt: string } = {
+      ...fullExam,
+      id: examId,
+      label,
+      title: label,
+      level,
+      type: `jlpt-${level.toLowerCase()}`,
+      durationMinutes: Number(fullExam.durationMinutes || 105),
+      totalQuestions,
+      questionCount: totalQuestions,
+      actualQuestionCount: totalQuestions,
+      year: Number(fullExam.year || new Date().getFullYear()),
+      month: Number(fullExam.month || 7),
+      audioUrl: (fullExam.audioUrl || '').trim(),
+      explanationCount,
+      questionSetCount: normalizedSets.length,
+      questionSets: normalizedSets,
+      updatedAt: nowIso
+    };
+
+    const catalogPayload: Record<string, any> = { ...fullPayload };
+    delete catalogPayload.questionSets;
+    delete catalogPayload.id;
+
+    const persistedTo: string[] = [];
+
+    // 1. Persist via Spring Boot Backend
+    const apiRes = await adminApiClient.request<JlptExam>(`/api/v1/admin/exams/${encodeURIComponent(examId)}`, {
+      method: 'PUT',
+      body: fullPayload,
+      timeoutMs: 15000
+    });
+    if (apiRes.ok) {
+      persistedTo.push('Backend');
+    }
+
+    // 2. Persist directly to Firestore when signed in
+    if (!isFirestoreDummy && hasFirebaseAuthUser()) {
+      const fsFull: Record<string, any> = { ...fullPayload };
+      delete fsFull.id;
+      const [catRes, detRes] = await Promise.allSettled([
+        safeFirestoreWrite(() => setDoc(doc(db, 'jlpt_exam_catalog', examId), catalogPayload, { merge: true })),
+        safeFirestoreWrite(() => setDoc(doc(db, 'jlpt_exams', examId), fsFull, { merge: true }))
+      ]);
+      if (catRes.status === 'fulfilled' || detRes.status === 'fulfilled') {
+        persistedTo.push('Firestore');
+      }
+    }
+
+    // 3. Persist local admin cache & refresh learner session cache immediately
+    try {
+      localStorage.setItem(`${LOCAL_EXAM_DETAIL_PREFIX}${examId}`, JSON.stringify(fullPayload));
+      persistedTo.push('LocalCache');
+    } catch {}
+    try {
+      const ttlExp = Date.now() + 30 * 60 * 1000;
+      sessionStorage.setItem(`kizuna_exam_detail_v7_${examId}`, JSON.stringify({ data: fullPayload, exp: ttlExp }));
+      localStorage.setItem(`offline_kizuna_exam_detail_v7_${examId}`, JSON.stringify({ data: fullPayload, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
+      sessionStorage.removeItem('kizuna_exam_catalog_ALL');
+      sessionStorage.removeItem(`kizuna_exam_catalog_${level}`);
+    } catch {}
+
+    if (!apiRes.ok) {
+      await this.recordActivityLog(
+        'EXAM_UPDATE',
+        'EXAM',
+        examId,
+        `Cập nhật nội dung đề thi ${label} (${normalizedSets.length} phần, ${totalQuestions} câu)`
+      );
+    }
+
+    return {
+      ok: true,
+      exam: fullPayload as JlptExam,
+      persistedTo
+    };
+  },
+
+  async uploadExamAudioToCatbox(
+    file: File
+  ): Promise<{ ok: true; url: string; fileName: string; sizeBytes: number } | { ok: false; error: string }> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const apiRes = await adminApiClient.uploadMultipart<{
+      url: string;
+      fileName: string;
+      sizeBytes: number;
+      provider?: string;
+    }>('/api/v1/admin/exams/upload-audio', formData, 65000);
+
+    if (apiRes.ok && apiRes.data?.url) {
+      return {
+        ok: true,
+        url: apiRes.data.url,
+        fileName: apiRes.data.fileName || file.name,
+        sizeBytes: apiRes.data.sizeBytes || file.size
+      };
+    }
+    return {
+      ok: false,
+      error: apiRes.ok === false ? apiRes.error : 'Tải file âm thanh lên thất bại.'
+    };
   },
 
   async createExam(payload: Partial<JlptExam>): Promise<JlptExam> {
@@ -2397,5 +3016,285 @@ export const adminService = {
       killerVocabulary: killerVocabulary.slice(0, 15),
       killerKanji: killerKanji.slice(0, 15)
     };
+  },
+
+  // =========================================================================
+  // ONESIGNAL PUSH & IN-APP NOTIFICATIONS (Immediate, Scheduled, Daily, All/Selected)
+  // =========================================================================
+  async getNotificationHub(): Promise<{ config: OneSignalConfigStatus; campaigns: NotificationCampaign[] }> {
+    const apiRes = await adminApiClient.request<{
+      config: OneSignalConfigStatus;
+      campaigns: NotificationCampaign[];
+    }>('/api/v1/admin/notifications');
+
+    if (apiRes.ok && apiRes.data) {
+      try {
+        localStorage.setItem('kizuna_admin_notifications_cache', JSON.stringify(apiRes.data.campaigns || []));
+      } catch {}
+      return {
+        config: apiRes.data.config || { configured: false, appId: '', hasApiKey: false, maskedApiKey: '' },
+        campaigns: Array.isArray(apiRes.data.campaigns) ? apiRes.data.campaigns : []
+      };
+    }
+
+    let campaigns: NotificationCampaign[] = [];
+    if (!isFirestoreDummy && !shouldSkipFirestore() && db) {
+      try {
+        const snap = await getDocs(collection(db, 'notification_campaigns'));
+        campaigns = snap.docs
+          .map(d => ({ ...(d.data() as NotificationCampaign), id: d.id }))
+          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        try {
+          localStorage.setItem('kizuna_admin_notifications_cache', JSON.stringify(campaigns));
+        } catch {}
+      } catch (err) {
+        handleFirestoreError(err);
+      }
+    }
+
+    if (campaigns.length === 0) {
+      try {
+        const raw = localStorage.getItem('kizuna_admin_notifications_cache');
+        if (raw) campaigns = JSON.parse(raw);
+      } catch {}
+    }
+
+    return {
+      config: { configured: false, appId: '', hasApiKey: false, maskedApiKey: '' },
+      campaigns
+    };
+  },
+
+  async createNotificationCampaign(
+    payload: Partial<NotificationCampaign>
+  ): Promise<{ ok: true; campaign: NotificationCampaign } | { ok: false; error: string }> {
+    const apiRes = await adminApiClient.request<NotificationCampaign>('/api/v1/admin/notifications', {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 25000
+    });
+    if (apiRes.ok && apiRes.data) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('kizuna_notifications_updated'));
+      }
+      return { ok: true, campaign: apiRes.data };
+    }
+    if (apiRes.ok === false && apiRes.status && apiRes.status >= 400 && apiRes.status < 500 && apiRes.status !== 401) {
+      return { ok: false, error: apiRes.error || 'Dữ liệu thông báo chưa hợp lệ.' };
+    }
+
+    // Firestore + local fallback when Backend JWT is missing or Backend has not been restarted with notification routes
+    const nowIso = new Date().toISOString();
+    const deliveryType = payload.deliveryType || 'IMMEDIATE';
+    const audienceType = payload.audienceType || 'ALL';
+    const recipientUserIds = Array.isArray(payload.recipientUserIds) ? payload.recipientUserIds : [];
+    const campaignId = `notif_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const actor = authService.getCurrentUser()?.email || 'admin';
+
+    let savedToFirestore = false;
+    const localCampaign: NotificationCampaign = {
+      id: campaignId,
+      title: String(payload.title || '').trim(),
+      message: String(payload.message || '').trim(),
+      url: String(payload.url || '').trim(),
+      deliveryType,
+      audienceType,
+      recipientUserIds,
+      recipientLabels: payload.recipientLabels || [],
+      scheduledAt: payload.scheduledAt || null,
+      dailyTime: payload.dailyTime || null,
+      timezone: payload.timezone || 'Asia/Ho_Chi_Minh',
+      active: true,
+      status: deliveryType === 'DAILY' ? 'ACTIVE_DAILY' : deliveryType === 'SCHEDULED' ? 'SCHEDULED' : 'SENT',
+      oneSignalNotificationId: `inapp_${Date.now().toString(36)}`,
+      deliveryNote: '',
+      sentCount: deliveryType === 'IMMEDIATE' ? 1 : 0,
+      lastSentAt: deliveryType === 'IMMEDIATE' ? nowIso : null,
+      createdBy: actor,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+
+    const userNotifItem = {
+      id: `unotif_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      campaignId: localCampaign.id,
+      title: localCampaign.title,
+      message: localCampaign.message,
+      url: localCampaign.url,
+      deliveryType: localCampaign.deliveryType,
+      audienceType: localCampaign.audienceType,
+      recipientUserIds: localCampaign.recipientUserIds,
+      createdBy: actor,
+      createdAt: nowIso
+    };
+
+    if (!isFirestoreDummy && !shouldSkipFirestore() && db) {
+      try {
+        await setDoc(doc(db, 'notification_campaigns', localCampaign.id), localCampaign);
+        if (deliveryType === 'IMMEDIATE') {
+          await setDoc(doc(db, 'user_notifications', userNotifItem.id), userNotifItem);
+        }
+        savedToFirestore = true;
+      } catch (err) {
+        handleFirestoreError(err);
+      }
+    }
+
+    const fallbackReason =
+      apiRes.ok === false && apiRes.error === 'NO_BACKEND_JWT'
+        ? 'phiên đăng nhập chưa có Backend JWT — đăng nhập lại để bật OneSignal Push'
+        : 'Backend chưa nhận API OneSignal — hãy lưu file .env và khởi động lại Backend';
+
+    localCampaign.deliveryNote = savedToFirestore
+      ? `Đã phát thông báo tới chuông người dùng qua Firestore (${fallbackReason}).`
+      : `Đã lưu thông báo vào chuông cục bộ (${fallbackReason}).`;
+
+    if (savedToFirestore && !isFirestoreDummy && !shouldSkipFirestore() && db) {
+      try {
+        await updateDoc(doc(db, 'notification_campaigns', localCampaign.id), {
+          deliveryNote: localCampaign.deliveryNote
+        });
+      } catch {}
+    }
+
+    try {
+      const existing: NotificationCampaign[] = JSON.parse(localStorage.getItem('kizuna_admin_notifications_cache') || '[]');
+      localStorage.setItem('kizuna_admin_notifications_cache', JSON.stringify([localCampaign, ...existing]));
+      if (deliveryType === 'IMMEDIATE') {
+        const existingInbox = JSON.parse(localStorage.getItem('kizuna_user_notifications_cache') || '[]');
+        localStorage.setItem('kizuna_user_notifications_cache', JSON.stringify([userNotifItem, ...existingInbox].slice(0, 50)));
+      }
+    } catch {}
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('kizuna_notifications_updated'));
+    }
+
+    await this.recordActivityLog('NOTIFICATION_CREATE', 'NOTIFICATION', localCampaign.id, `Tạo thông báo: ${localCampaign.title}`);
+    return { ok: true, campaign: localCampaign };
+  },
+
+  async updateOneSignalConfig(
+    appId: string,
+    restApiKey: string
+  ): Promise<{ ok: true; config: OneSignalConfigStatus } | { ok: false; error: string }> {
+    const apiRes = await adminApiClient.request<OneSignalConfigStatus>('/api/v1/admin/notifications/config', {
+      method: 'PUT',
+      body: { appId, restApiKey }
+    });
+    if (apiRes.ok && apiRes.data) {
+      return { ok: true, config: apiRes.data };
+    }
+    return { ok: false, error: apiRes.ok === false ? apiRes.error : 'Cần kết nối Backend để lưu cấu hình OneSignal.' };
+  },
+
+  async toggleNotificationCampaign(id: string, active: boolean): Promise<NotificationCampaign | null> {
+    const apiRes = await adminApiClient.request<NotificationCampaign>(
+      `/api/v1/admin/notifications/${encodeURIComponent(id)}/toggle`,
+      { method: 'PATCH', body: { active } }
+    );
+    if (apiRes.ok && apiRes.data) return apiRes.data;
+    const nowIso = new Date().toISOString();
+    const nextStatus = active ? 'ACTIVE_DAILY' : 'PAUSED';
+    if (!isFirestoreDummy && !shouldSkipFirestore() && db) {
+      try {
+        await updateDoc(doc(db, 'notification_campaigns', id), { active, status: nextStatus, updatedAt: nowIso });
+      } catch (err) {
+        handleFirestoreError(err);
+      }
+    }
+    try {
+      const existing: NotificationCampaign[] = JSON.parse(localStorage.getItem('kizuna_admin_notifications_cache') || '[]');
+      const next = existing.map(c =>
+        c.id === id ? { ...c, active, status: nextStatus as NotificationCampaign['status'], updatedAt: nowIso } : c
+      );
+      localStorage.setItem('kizuna_admin_notifications_cache', JSON.stringify(next));
+      return next.find(c => c.id === id) || null;
+    } catch {
+      return null;
+    }
+  },
+
+  async triggerNotificationNow(id: string): Promise<NotificationCampaign | null> {
+    const apiRes = await adminApiClient.request<NotificationCampaign>(
+      `/api/v1/admin/notifications/${encodeURIComponent(id)}/trigger`,
+      { method: 'POST', timeoutMs: 25000 }
+    );
+    if (apiRes.ok && apiRes.data) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('kizuna_notifications_updated'));
+      }
+      return apiRes.data;
+    }
+
+    // Fallback: publish directly to user_notifications inbox
+    try {
+      const existing: NotificationCampaign[] = JSON.parse(localStorage.getItem('kizuna_admin_notifications_cache') || '[]');
+      const target = existing.find(c => c.id === id);
+      if (!target) return null;
+      const nowIso = new Date().toISOString();
+      const updated: NotificationCampaign = {
+        ...target,
+        sentCount: (target.sentCount || 0) + 1,
+        lastSentAt: nowIso,
+        updatedAt: nowIso,
+        deliveryNote: 'Đã phát thông báo thử tới chuông người dùng.'
+      };
+      const userNotifItem = {
+        id: `unotif_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        campaignId: updated.id,
+        title: updated.title,
+        message: updated.message,
+        url: updated.url,
+        deliveryType: updated.deliveryType,
+        audienceType: updated.audienceType,
+        recipientUserIds: updated.recipientUserIds || [],
+        createdBy: updated.createdBy || 'admin',
+        createdAt: nowIso
+      };
+      if (!isFirestoreDummy && !shouldSkipFirestore() && db) {
+        try {
+          await setDoc(doc(db, 'user_notifications', userNotifItem.id), userNotifItem);
+          await updateDoc(doc(db, 'notification_campaigns', updated.id), {
+            sentCount: updated.sentCount,
+            lastSentAt: nowIso,
+            updatedAt: nowIso,
+            deliveryNote: updated.deliveryNote
+          });
+        } catch (err) {
+          handleFirestoreError(err);
+        }
+      }
+      localStorage.setItem(
+        'kizuna_admin_notifications_cache',
+        JSON.stringify(existing.map(c => (c.id === id ? updated : c)))
+      );
+      const existingInbox = JSON.parse(localStorage.getItem('kizuna_user_notifications_cache') || '[]');
+      localStorage.setItem('kizuna_user_notifications_cache', JSON.stringify([userNotifItem, ...existingInbox].slice(0, 50)));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('kizuna_notifications_updated'));
+      }
+      return updated;
+    } catch {
+      return null;
+    }
+  },
+
+  async deleteNotificationCampaign(id: string): Promise<boolean> {
+    const apiRes = await adminApiClient.request<string>(`/api/v1/admin/notifications/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+    if (!isFirestoreDummy && !shouldSkipFirestore() && db) {
+      try {
+        await deleteDoc(doc(db, 'notification_campaigns', id));
+      } catch (err) {
+        handleFirestoreError(err);
+      }
+    }
+    try {
+      const existing: NotificationCampaign[] = JSON.parse(localStorage.getItem('kizuna_admin_notifications_cache') || '[]');
+      localStorage.setItem('kizuna_admin_notifications_cache', JSON.stringify(existing.filter(c => c.id !== id)));
+    } catch {}
+    return apiRes.ok || true;
   }
 };

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, Plus, Settings } from 'lucide-react';
+import { Search, Plus, Settings, Upload } from 'lucide-react';
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/admin/components/ui/table';
 import { Badge } from '@/admin/components/ui/badge';
 import { Button } from '@/admin/components/ui/button';
@@ -12,9 +12,16 @@ import { matchesJlptLevel } from './dashboardHelpers';
 export interface ExamsSectionProps {
   exams: JlptExam[];
   onOpenContentModal: (item: JlptExam | null) => void;
+  onInspectExam: (exam: JlptExam) => void;
+  onOpenDocxImport: () => void;
 }
 
-export const ExamsSection: React.FC<ExamsSectionProps> = ({ exams, onOpenContentModal }) => {
+export const ExamsSection: React.FC<ExamsSectionProps> = ({
+  exams,
+  onOpenContentModal,
+  onInspectExam,
+  onOpenDocxImport
+}) => {
   const [examSearch, setExamSearch] = useState('');
   const [examLevelFilter, setExamLevelFilter] = useState<string>('ALL');
   const [examPage, setExamPage] = useState(1);
@@ -75,6 +82,14 @@ export const ExamsSection: React.FC<ExamsSectionProps> = ({ exams, onOpenContent
           </select>
 
           <Button
+            variant="outline"
+            onClick={onOpenDocxImport}
+            className="border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-xl cursor-pointer h-10 w-full sm:w-auto font-bold"
+          >
+            <Upload className="w-4 h-4 mr-1.5" /> Tải lên đề (.docx)
+          </Button>
+
+          <Button
             onClick={() => onOpenContentModal(null)}
             className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs shadow-emerald-600/20 cursor-pointer h-10 w-full sm:w-auto"
           >
@@ -88,7 +103,7 @@ export const ExamsSection: React.FC<ExamsSectionProps> = ({ exams, onOpenContent
         {pagedItems.map(e => (
           <div
             key={e.id}
-            onClick={() => onOpenContentModal(e)}
+            onClick={() => onInspectExam(e)}
             className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 cursor-pointer space-y-2"
           >
             <div className="flex items-start justify-between gap-2">
@@ -136,7 +151,7 @@ export const ExamsSection: React.FC<ExamsSectionProps> = ({ exams, onOpenContent
             {pagedItems.map(e => (
               <TableRow
                 key={e.id}
-                onClick={() => onOpenContentModal(e)}
+                onClick={() => onInspectExam(e)}
                 className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
               >
                 <TableCell className="pl-6 font-bold text-slate-800 dark:text-white">
@@ -161,8 +176,9 @@ export const ExamsSection: React.FC<ExamsSectionProps> = ({ exams, onOpenContent
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => onOpenContentModal(e)}
-                    className="text-slate-600 dark:text-slate-300 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 mr-1 cursor-pointer font-semibold"
+                    onClick={() => onInspectExam(e)}
+                    className="text-slate-600 dark:text-slate-300 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 mr-1 cursor-pointer font-semibold"
+                    title="Mở xem bài làm & chỉnh sửa trực tiếp đề thi"
                   >
                     Chi tiết
                   </Button>
@@ -171,7 +187,7 @@ export const ExamsSection: React.FC<ExamsSectionProps> = ({ exams, onOpenContent
                     size="icon"
                     onClick={() => onOpenContentModal(e)}
                     className="text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 cursor-pointer"
-                    title="Quản lý & Chỉnh sửa đề thi"
+                    title="Sửa nhanh thông tin tổng quan đề thi"
                   >
                     <Settings className="w-4 h-4" />
                   </Button>

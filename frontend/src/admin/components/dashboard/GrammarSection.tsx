@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Search, Plus, Settings } from 'lucide-react';
+import { Search, Plus, Settings, Upload, Download } from 'lucide-react';
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/admin/components/ui/table';
 import { Badge } from '@/admin/components/ui/badge';
 import { Button } from '@/admin/components/ui/button';
 import { Input } from '@/admin/components/ui/input';
 import { GrammarItem } from '../../types/adminTypes';
+import { exportItemsToCsv } from '../BulkCsvImportModal';
 import { BentoBox } from './BentoBox';
 import { PaginationControls } from './PaginationControls';
 import { matchesJlptLevel } from './dashboardHelpers';
@@ -12,9 +13,10 @@ import { matchesJlptLevel } from './dashboardHelpers';
 export interface GrammarSectionProps {
   grammar: GrammarItem[];
   onOpenContentModal: (item: GrammarItem | null) => void;
+  onOpenBulkCsv: () => void;
 }
 
-export const GrammarSection: React.FC<GrammarSectionProps> = ({ grammar, onOpenContentModal }) => {
+export const GrammarSection: React.FC<GrammarSectionProps> = ({ grammar, onOpenContentModal, onOpenBulkCsv }) => {
   const [grammarSearch, setGrammarSearch] = useState('');
   const [grammarLevelFilter, setGrammarLevelFilter] = useState<string>('ALL');
   const [grammarPage, setGrammarPage] = useState(1);
@@ -74,6 +76,23 @@ export const GrammarSection: React.FC<GrammarSectionProps> = ({ grammar, onOpenC
             <option value="N2">JLPT N2</option>
             <option value="N1">JLPT N1</option>
           </select>
+
+          <Button
+            variant="outline"
+            onClick={onOpenBulkCsv}
+            className="rounded-xl border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 cursor-pointer h-10 w-full sm:w-auto"
+          >
+            <Upload className="w-4 h-4 mr-1.5" /> Nhập CSV
+          </Button>
+
+          <Button
+            variant="outline"
+            onClick={() => exportItemsToCsv('grammar', filtered)}
+            className="rounded-xl cursor-pointer h-10 w-full sm:w-auto"
+            title="Xuất danh sách ngữ pháp đang lọc ra file CSV"
+          >
+            <Download className="w-4 h-4 mr-1.5" /> Xuất CSV
+          </Button>
 
           <Button
             onClick={() => onOpenContentModal(null)}

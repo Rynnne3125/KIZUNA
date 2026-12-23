@@ -1,6 +1,9 @@
 package com.kizuna.model;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.google.cloud.firestore.annotation.PropertyName;
 
 import java.util.Map;
 
@@ -80,7 +83,14 @@ public class User {
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
 
+    @PropertyName("isDeleted")
+    @JsonProperty("isDeleted")
+    @JsonAlias("deleted")
     public boolean isDeleted() { return isDeleted; }
+
+    @PropertyName("isDeleted")
+    @JsonProperty("isDeleted")
+    @JsonAlias("deleted")
     public void setDeleted(boolean deleted) { isDeleted = deleted; }
 
     public int getActivePoints() { return activePoints; }

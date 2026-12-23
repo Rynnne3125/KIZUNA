@@ -119,6 +119,17 @@ const OFFLINE_KANJI_DECK: KanjiItem[] = [
   { id: 'k6', kanji: '語', strokeCount: 14, sinoVietnamese: 'NGỮ', vietnameseMeaning: 'Ngôn ngữ, từ ngữ', onyomi: 'ゴ', kunyomi: 'かた.る', level: 'N5', mnemonicStory: 'Lời nói (言) của năm (五) cái miệng (口) tạo thành ngôn ngữ.' }
 ];
 
+function sanitizeGrammarMeta(raw: unknown): string {
+  const str = String(raw ?? '').trim();
+  if (!str) return '';
+  if (!str.includes('[INFO]')) return str;
+  return str
+    .split('|')
+    .map(part => part.replace(/\[INFO\]/g, '').trim())
+    .filter(Boolean)
+    .join(' | ');
+}
+
 export const kizunaService = {
   async getStages(): Promise<Stage[]> {
     const cached = getSessionCache<Stage[]>('kizuna_stages_cache');
@@ -409,8 +420,8 @@ export const kizunaService = {
               titleVi: data.titleVi || data.title_vi || '',
               structure: data.structure || '',
               explanation: data.explanation || '',
-              nuanceReason: data.nuanceReason || data.nuance_reason || '',
-              commonMistake: data.commonMistake || data.common_mistake || '',
+              nuanceReason: sanitizeGrammarMeta(data.nuanceReason || data.nuance_reason),
+              commonMistake: sanitizeGrammarMeta(data.commonMistake || data.common_mistake),
               kitsuPrompt: data.kitsuPrompt || data.kitsu_prompt || '',
               masterExampleJp: data.masterExampleJp || (data.examples && data.examples[0]?.sentence) || '',
               masterExampleVi: data.masterExampleVi || (data.examples && data.examples[0]?.translation) || '',
@@ -462,8 +473,8 @@ export const kizunaService = {
               titleVi: data.titleVi || data.title_vi || '',
               structure: data.structure || '',
               explanation: data.explanation || '',
-              nuanceReason: data.nuanceReason || data.nuance_reason || '',
-              commonMistake: data.commonMistake || data.common_mistake || '',
+              nuanceReason: sanitizeGrammarMeta(data.nuanceReason || data.nuance_reason),
+              commonMistake: sanitizeGrammarMeta(data.commonMistake || data.common_mistake),
               kitsuPrompt: data.kitsuPrompt || data.kitsu_prompt || '',
               masterExampleJp: data.masterExampleJp || (data.examples && data.examples[0]?.sentence) || '',
               masterExampleVi: data.masterExampleVi || (data.examples && data.examples[0]?.translation) || '',
@@ -500,7 +511,15 @@ export const kizunaService = {
       const snap = await safeGetDocs(q);
       if (!snap.empty) {
         const items: GrammarItem[] = [];
-        snap.forEach(d => items.push({ id: d.id, ...d.data() } as GrammarItem));
+        snap.forEach(d => {
+          const data = d.data();
+          items.push({
+            id: d.id,
+            ...data,
+            nuanceReason: sanitizeGrammarMeta(data.nuanceReason || data.nuance_reason),
+            commonMistake: sanitizeGrammarMeta(data.commonMistake || data.common_mistake)
+          } as GrammarItem);
+        });
         setSessionCache('kizuna_grammar_cache', items);
         return items;
       }

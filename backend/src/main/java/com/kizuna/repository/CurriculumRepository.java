@@ -31,6 +31,8 @@ public class CurriculumRepository {
     private final Map<String, KanjiItem> kanjiMap = new ConcurrentHashMap<>();
     private final Map<String, GrammarItem> grammarMap = new ConcurrentHashMap<>();
     private final Map<String, JlptExam> examsMap = new ConcurrentHashMap<>();
+    private final Map<String, List<Map<String, Object>>> examQuestionSetsMap = new ConcurrentHashMap<>();
+    private final Set<String> loadedExamLevelFiles = ConcurrentHashMap.newKeySet();
 
     public CurriculumRepository(ObjectMapper objectMapper, @Autowired(required = false) Firestore firestore) {
         this.objectMapper = objectMapper;
@@ -40,6 +42,7 @@ public class CurriculumRepository {
     @PostConstruct
     public void init() {
         loadSeedData();
+        loadExamCatalogFromDisk();
     }
 
     private void loadSeedData() {
@@ -201,7 +204,7 @@ public class CurriculumRepository {
                     grammar.setPattern(node.path("pattern").asText());
                     grammar.setTitleVi(node.path("titleVi").asText());
                     grammar.setExplanation(node.path("explanation").asText());
-                    grammar.setNuanceReason(node.path("nuanceReason").asText());
+                    grammar.setNuanceReason(sanitizeGrammarPlaceholder(node.path("nuanceReason").asText()));
                     grammar.setMasterExampleJp(node.path("masterExampleJp").asText());
                     grammar.setMasterExampleVi(node.path("masterExampleVi").asText());
                     grammar.setLevel(node.path("level").asText(node.path("jlptLevel").asText("N5")));
@@ -404,9 +407,24 @@ public class CurriculumRepository {
         if (item.getId() == null || item.getId().isBlank()) {
             item.setId("gram_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 4));
         }
+        item.setNuanceReason(sanitizeGrammarPlaceholder(item.getNuanceReason()));
         grammarMap.put(item.getId(), item);
         syncToFirestore("grammar_items", item.getId(), item);
         return item;
+    }
+
+    private static String sanitizeGrammarPlaceholder(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        if (!raw.contains("[INFO]")) return raw.trim();
+        String[] parts = raw.split("\\|");
+        List<String> cleaned = new ArrayList<>();
+        for (String p : parts) {
+            String stripped = p.replace("[INFO]", "").trim();
+            if (!stripped.isEmpty()) {
+                cleaned.add(stripped);
+            }
+        }
+        return String.join(" | ", cleaned);
     }
 
     public boolean deleteGrammar(String id) {
@@ -419,6 +437,132 @@ public class CurriculumRepository {
     }
 
     // --- EXAMS ---
+    private File findExamsDir() {
+        String[] potentialDirs = {
+                "docs/exams",
+                "../docs/exams",
+                "d:/0baitapdanentang/KIZUNA/docs/exams"
+        };
+        for (String dirPath : potentialDirs) {
+            File dir = new File(dirPath);
+            if (dir.exists() && dir.isDirectory()) {
+                return dir;
+            }
+        }
+        return null;
+    }
+
+    private void loadExamCatalogFromDisk() {
+        File examsDir = findExamsDir();
+        if (examsDir == null) return;
+        File summaryFile = new File(examsDir, "onjlpt_exams_summary.json");
+        if (!summaryFile.exists() || !summaryFile.isFile()) return;
+        try {
+            JsonNode root = objectMapper.readTree(summaryFile);
+            JsonNode examsNode = root.path("exams");
+            if (!examsNode.isArray()) return;
+            for (JsonNode node : examsNode) {
+                String id = node.path("id").asText("").trim();
+                if (id.isEmpty()) continue;
+                JlptExam exam = new JlptExam();
+                exam.setId(id);
+                String label = node.path("label").asText(id).replaceAll("(?i)\\s*Thi\\s*thử\\s*", " ").replaceAll("\\s{2,}", " ").trim();
+                String level = node.path("level").asText("N5").toUpperCase();
+                exam.setLabel(label);
+                exam.setTitle(label);
+                exam.setLevel(level);
+                exam.setType("jlpt-" + level.toLowerCase());
+                exam.setYear(node.path("year").asInt(0));
+                exam.setMonth(node.path("month").asInt(0));
+                exam.setDurationMinutes(node.path("durationMinutes").asInt(105));
+                int qCount = node.path("questions").asInt(0);
+                exam.setTotalQuestions(qCount);
+                exam.setQuestionCount(qCount);
+                exam.setActualQuestionCount(qCount);
+                exam.setExplanationCount(node.path("explanations").asInt(0));
+                exam.setQuestionSetCount(node.path("questionSets").asInt(0));
+                examsMap.putIfAbsent(id, exam);
+            }
+            logger.info("Loaded {} JLPT exam catalog summaries from {}", examsMap.size(), summaryFile.getAbsolutePath());
+        } catch (Exception e) {
+            logger.warn("Could not load JLPT exam catalog summary: {}", e.getMessage());
+        }
+    }
+
+    private void loadExamLevelFileFromDisk(String levelHint) {
+        File examsDir = findExamsDir();
+        if (examsDir == null) return;
+        List<String> levelsToTry = new ArrayList<>();
+        if (levelHint != null && !levelHint.isBlank()) {
+            levelsToTry.add(levelHint.trim().toLowerCase());
+        }
+        for (String lvl : List.of("n5", "n4", "n3", "n2", "n1")) {
+            if (!levelsToTry.contains(lvl)) levelsToTry.add(lvl);
+        }
+        for (String lvl : levelsToTry) {
+            if (loadedExamLevelFiles.contains(lvl)) continue;
+            File levelFile = new File(examsDir, "jlpt_" + lvl + ".json");
+            if (!levelFile.exists() || !levelFile.isFile()) {
+                loadedExamLevelFiles.add(lvl);
+                continue;
+            }
+            try {
+                JsonNode root = objectMapper.readTree(levelFile);
+                JsonNode examsNode = root.path("exams");
+                if (examsNode.isArray()) {
+                    for (JsonNode examNode : examsNode) {
+                        String examId = examNode.path("id").asText("").trim();
+                        if (examId.isEmpty()) continue;
+                        JsonNode setsNode = examNode.path("questionSets");
+                        if (setsNode.isArray() && setsNode.size() > 0) {
+                            List<Map<String, Object>> sets = objectMapper.convertValue(
+                                    setsNode, new TypeReference<List<Map<String, Object>>>() {}
+                            );
+                            examQuestionSetsMap.putIfAbsent(examId, sets);
+                        }
+                        JlptExam existing = examsMap.get(examId);
+                        if (existing == null) {
+                            JlptExam summary = objectMapper.convertValue(examNode, JlptExam.class);
+                            summary.setQuestionSets(null);
+                            examsMap.put(examId, summary);
+                        } else if ((existing.getAudioUrl() == null || existing.getAudioUrl().isBlank())
+                                && examNode.hasNonNull("audioUrl")) {
+                            existing.setAudioUrl(examNode.path("audioUrl").asText(""));
+                        }
+                    }
+                }
+                loadedExamLevelFiles.add(lvl);
+                logger.info("Lazy-loaded full JLPT {} exam details from {}", lvl.toUpperCase(), levelFile.getName());
+                // If we already resolved the requested level, stop loading other levels eagerly
+                if (levelHint != null && lvl.equalsIgnoreCase(levelHint.trim())) {
+                    break;
+                }
+            } catch (Exception e) {
+                logger.warn("Failed to load exam level file {}: {}", levelFile.getName(), e.getMessage());
+            }
+        }
+    }
+
+    private JlptExam copySummary(JlptExam src) {
+        JlptExam copy = new JlptExam();
+        copy.setId(src.getId());
+        copy.setLabel(src.getLabel());
+        copy.setTitle(src.getTitle());
+        copy.setLevel(src.getLevel());
+        copy.setType(src.getType());
+        copy.setDurationMinutes(src.getDurationMinutes());
+        copy.setTotalQuestions(src.getTotalQuestions());
+        copy.setQuestionCount(src.getQuestionCount());
+        copy.setActualQuestionCount(src.getActualQuestionCount());
+        copy.setYear(src.getYear());
+        copy.setMonth(src.getMonth());
+        copy.setAudioUrl(src.getAudioUrl());
+        copy.setExplanationCount(src.getExplanationCount());
+        copy.setQuestionSetCount(src.getQuestionSetCount());
+        copy.setUpdatedAt(src.getUpdatedAt());
+        return copy;
+    }
+
     public List<JlptExam> getAllExams() {
         if (examsMap.isEmpty() && firestore != null) {
             try {
@@ -427,6 +571,7 @@ public class CurriculumRepository {
                     JlptExam exam = doc.toObject(JlptExam.class);
                     if (exam != null) {
                         if (exam.getId() == null || exam.getId().isBlank()) exam.setId(doc.getId());
+                        exam.setQuestionSets(null);
                         examsMap.putIfAbsent(exam.getId(), exam);
                     }
                 }
@@ -434,29 +579,148 @@ public class CurriculumRepository {
                 logger.debug("Firestore exams load skipped: {}", e.getMessage());
             }
         }
-        return new ArrayList<>(examsMap.values());
+        return examsMap.values().stream()
+                .map(this::copySummary)
+                .sorted(Comparator
+                        .comparing((JlptExam e) -> e.getYear(), Comparator.reverseOrder())
+                        .thenComparing(JlptExam::getMonth, Comparator.reverseOrder())
+                        .thenComparing(e -> e.getLabel() != null ? e.getLabel() : ""))
+                .collect(Collectors.toList());
     }
 
     public Optional<JlptExam> getExamById(String id) {
-        return Optional.ofNullable(examsMap.get(id));
+        JlptExam cached = examsMap.get(id);
+        List<Map<String, Object>> sets = examQuestionSetsMap.get(id);
+
+        if ((sets == null || sets.isEmpty()) && firestore != null) {
+            try {
+                var detailSnap = firestore.collection("jlpt_exams")
+                        .document(id)
+                        .get()
+                        .get(3, java.util.concurrent.TimeUnit.SECONDS);
+                if (detailSnap.exists()) {
+                    JlptExam full = detailSnap.toObject(JlptExam.class);
+                    if (full != null) {
+                        if (full.getId() == null || full.getId().isBlank()) full.setId(detailSnap.getId());
+                        if (cached != null) {
+                            if (full.getLabel() == null || full.getLabel().isBlank()) full.setLabel(cached.getLabel());
+                            if (full.getLevel() == null || full.getLevel().isBlank()) full.setLevel(cached.getLevel());
+                            if (full.getDurationMinutes() <= 0) full.setDurationMinutes(cached.getDurationMinutes());
+                        }
+                        recomputeExamMetrics(full);
+                        if (full.getQuestionSets() != null && !full.getQuestionSets().isEmpty()) {
+                            examQuestionSetsMap.put(full.getId(), full.getQuestionSets());
+                        }
+                        examsMap.put(full.getId(), copySummary(full));
+                        return Optional.of(full);
+                    }
+                }
+            } catch (Exception e) {
+                logger.debug("Firestore exam detail load skipped for {}: {}", id, e.getMessage());
+            }
+        }
+
+        if (sets == null || sets.isEmpty()) {
+            String levelHint = cached != null ? cached.getLevel() : inferLevelFromExamId(id);
+            loadExamLevelFileFromDisk(levelHint);
+            cached = examsMap.get(id);
+            sets = examQuestionSetsMap.get(id);
+        }
+
+        if (cached == null) {
+            return Optional.empty();
+        }
+        JlptExam full = copySummary(cached);
+        if (sets != null && !sets.isEmpty()) {
+            full.setQuestionSets(sets);
+            recomputeExamMetrics(full);
+        }
+        return Optional.of(full);
+    }
+
+    private String inferLevelFromExamId(String id) {
+        if (id == null) return null;
+        String lower = id.toLowerCase();
+        for (String lvl : List.of("n5", "n4", "n3", "n2", "n1")) {
+            if (lower.contains("_" + lvl + "_") || lower.contains("-" + lvl + "-")) {
+                return lvl;
+            }
+        }
+        return null;
     }
 
     public JlptExam saveExam(JlptExam exam) {
         if (exam.getId() == null || exam.getId().isBlank()) {
             exam.setId("ex_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 4));
         }
-        examsMap.put(exam.getId(), exam);
-        syncToFirestore("jlpt_exam_catalog", exam.getId(), exam);
+        recomputeExamMetrics(exam);
+        if (exam.getQuestionSets() != null && !exam.getQuestionSets().isEmpty()) {
+            examQuestionSetsMap.put(exam.getId(), exam.getQuestionSets());
+        }
+        examsMap.put(exam.getId(), copySummary(exam));
+
+        // Keep jlpt_exam_catalog lightweight (summary metadata without nested questionSets)
+        Map<String, Object> catalogDoc = new LinkedHashMap<>();
+        catalogDoc.put("id", exam.getId());
+        catalogDoc.put("label", exam.getLabel());
+        catalogDoc.put("title", exam.getTitle());
+        catalogDoc.put("level", exam.getLevel());
+        catalogDoc.put("type", exam.getType());
+        catalogDoc.put("durationMinutes", exam.getDurationMinutes());
+        catalogDoc.put("totalQuestions", exam.getTotalQuestions());
+        catalogDoc.put("questionCount", exam.getQuestionCount());
+        catalogDoc.put("actualQuestionCount", exam.getActualQuestionCount());
+        catalogDoc.put("year", exam.getYear());
+        catalogDoc.put("month", exam.getMonth());
+        catalogDoc.put("audioUrl", exam.getAudioUrl() != null ? exam.getAudioUrl() : "");
+        catalogDoc.put("explanationCount", exam.getExplanationCount());
+        catalogDoc.put("questionSetCount", exam.getQuestionSetCount());
+        catalogDoc.put("updatedAt", exam.getUpdatedAt() != null ? exam.getUpdatedAt() : java.time.Instant.now().toString());
+        syncToFirestore("jlpt_exam_catalog", exam.getId(), catalogDoc);
+
+        if (exam.getQuestionSets() != null && !exam.getQuestionSets().isEmpty()) {
+            syncToFirestore("jlpt_exams", exam.getId(), exam);
+        }
         return exam;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void recomputeExamMetrics(JlptExam exam) {
+        List<Map<String, Object>> sets = exam.getQuestionSets();
+        if (sets == null || sets.isEmpty()) return;
+        int totalQ = 0;
+        int expCount = 0;
+        for (Map<String, Object> set : sets) {
+            if (set == null) continue;
+            Object rawQuestions = set.get("questions");
+            if (rawQuestions instanceof List<?> qList) {
+                totalQ += qList.size();
+                set.put("questionCount", qList.size());
+                for (Object qObj : qList) {
+                    if (qObj instanceof Map<?, ?> qMap) {
+                        Object exp = qMap.get("explanation");
+                        if (exp != null && !String.valueOf(exp).trim().isEmpty()) {
+                            expCount++;
+                        }
+                    }
+                }
+            }
+        }
+        exam.setQuestionSetCount(sets.size());
+        if (totalQ > 0) {
+            exam.setTotalQuestions(totalQ);
+            exam.setQuestionCount(totalQ);
+            exam.setActualQuestionCount(totalQ);
+            exam.setExplanationCount(expCount);
+        }
     }
 
     public boolean deleteExam(String id) {
         JlptExam removed = examsMap.remove(id);
-        if (removed != null) {
-            deleteFromFirestore("jlpt_exam_catalog", id);
-            return true;
-        }
-        return false;
+        examQuestionSetsMap.remove(id);
+        deleteFromFirestore("jlpt_exam_catalog", id);
+        deleteFromFirestore("jlpt_exams", id);
+        return removed != null;
     }
 
     // --- BULK SAVE & SEED RESTORE ---
@@ -480,6 +744,18 @@ public class CurriculumRepository {
                 item.setId("kanji_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 5));
             }
             saved.add(saveKanji(item));
+        }
+        return saved;
+    }
+
+    public List<GrammarItem> bulkSaveGrammar(List<GrammarItem> items) {
+        List<GrammarItem> saved = new ArrayList<>();
+        for (GrammarItem item : items) {
+            if (item == null || item.getPattern() == null || item.getPattern().isBlank()) continue;
+            if (item.getId() == null || item.getId().isBlank()) {
+                item.setId("gram_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 5));
+            }
+            saved.add(saveGrammar(item));
         }
         return saved;
     }

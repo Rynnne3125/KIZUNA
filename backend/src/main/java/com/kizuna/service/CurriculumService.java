@@ -56,6 +56,7 @@ public interface CurriculumService {
     GrammarItem createGrammar(GrammarItem item);
     GrammarItem updateGrammar(String id, GrammarItem item);
     void deleteGrammar(String id);
+    List<GrammarItem> bulkImportGrammar(List<GrammarItem> items);
 
     // Exams
     List<JlptExam> getAllExams();

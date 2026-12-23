@@ -1,6 +1,7 @@
 package com.kizuna.controller;
 
 import com.kizuna.common.ApiResponse;
+import com.kizuna.dto.request.AiConfigUpdateRequest;
 import com.kizuna.model.AdminActivityLog;
 import com.kizuna.model.SystemSettings;
 import com.kizuna.model.User;
@@ -9,6 +10,7 @@ import com.kizuna.repository.SystemSettingsRepository;
 import com.kizuna.repository.UserFirestoreRepository;
 import com.kizuna.repository.UserRepository;
 import com.kizuna.security.UserPrincipal;
+import com.kizuna.service.AiRuntimeService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -25,15 +27,18 @@ public class AdminOperationsController {
     private final SystemSettingsRepository settingsRepository;
     private final UserFirestoreRepository userFirestoreRepository;
     private final UserRepository userRepository;
+    private final AiRuntimeService aiRuntimeService;
 
     public AdminOperationsController(AdminActivityLogRepository activityLogRepository,
                                      SystemSettingsRepository settingsRepository,
                                      UserFirestoreRepository userFirestoreRepository,
-                                     UserRepository userRepository) {
+                                     UserRepository userRepository,
+                                     AiRuntimeService aiRuntimeService) {
         this.activityLogRepository = activityLogRepository;
         this.settingsRepository = settingsRepository;
         this.userFirestoreRepository = userFirestoreRepository;
         this.userRepository = userRepository;
+        this.aiRuntimeService = aiRuntimeService;
     }
 
     // 1. Nhật ký Hoạt động Quản trị (Admin Activity Logs)
@@ -172,6 +177,11 @@ public class AdminOperationsController {
             @RequestBody SystemSettings request) {
         String adminUser = principal != null ? principal.getUsername() : "admin";
         SystemSettings saved = settingsRepository.save(request, adminUser);
+        if (aiRuntimeService != null) {
+            AiConfigUpdateRequest syncReq = new AiConfigUpdateRequest();
+            syncReq.setSenseiEnabled(saved.isAiSenseiEnabled());
+            aiRuntimeService.updateConfig(syncReq, adminUser);
+        }
         activityLogRepository.record(
                 adminUser,
                 "SYSTEM_SETTINGS_UPDATE",

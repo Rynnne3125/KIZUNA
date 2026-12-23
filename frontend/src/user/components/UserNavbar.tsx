@@ -6,6 +6,7 @@ import {
   Smartphone, Download, Moon, Sun
 } from 'lucide-react';
 import { ApkDownloadModal } from './ApkDownloadModal';
+import { UserNotificationBell } from './UserNotificationBell';
 import { isNativeApp } from '../utils/platform';
 import { kizunaService } from '../services/kizunaService';
 
@@ -102,6 +103,9 @@ export const UserNavbar: React.FC<UserNavbarProps> = ({
 
         {/* Mobile User Quick Info & APK Download & Theme Toggle */}
         <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Chuông thông báo trên Mobile Topbar */}
+          <UserNotificationBell user={user} onNavigate={handleNavClick} compact />
+
           {/* Nút bật/tắt Giao diện Sáng/Tối trên Mobile */}
           {onToggleTheme && (
             <button

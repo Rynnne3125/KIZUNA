@@ -13,7 +13,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
+import java.util.List;
 
 @Configuration
 public class FirebaseConfig {
@@ -29,12 +32,29 @@ public class FirebaseConfig {
     @Value("${kizuna.firebase.database-url:https://ebook-fdc02-default-rtdb.firebaseio.com}")
     private String databaseUrl;
 
+    private InputStream openServiceAccountStream() throws Exception {
+        ClassPathResource resource = new ClassPathResource(serviceAccountPath);
+        if (resource.exists()) {
+            return resource.getInputStream();
+        }
+        for (String candidate : List.of(
+                serviceAccountPath,
+                "../" + serviceAccountPath,
+                "backend/src/main/resources/" + serviceAccountPath
+        )) {
+            File f = new File(candidate);
+            if (f.exists() && f.isFile()) {
+                return new FileInputStream(f);
+            }
+        }
+        return null;
+    }
+
     @Bean
     public Firestore firestore() {
         try {
-            ClassPathResource resource = new ClassPathResource(serviceAccountPath);
-            if (resource.exists()) {
-                try (InputStream serviceAccount = resource.getInputStream()) {
+            try (InputStream serviceAccount = openServiceAccountStream()) {
+                if (serviceAccount != null) {
                     FirebaseOptions options = FirebaseOptions.builder()
                             .setCredentials(GoogleCredentials.fromStream(serviceAccount))
                             .setProjectId(projectId)
@@ -47,18 +67,17 @@ public class FirebaseConfig {
                     }
                     return FirestoreClient.getFirestore();
                 }
-            } else {
-                logger.warn("Firebase Service Account key '{}' not found in resources. Initializing Firestore via Project ID: '{}'.",
-                        serviceAccountPath, projectId);
-                logger.info("NOTE: For live Firestore backend operations, place your Firebase Service Account JSON (from Firebase Console -> Project Settings -> Service accounts) into 'backend/src/main/resources/{}'",
-                        serviceAccountPath);
-
-                // Fallback: Initialize Firestore with Project ID (supports ADC / Google Cloud environment)
-                FirestoreOptions firestoreOptions = FirestoreOptions.newBuilder()
-                        .setProjectId(projectId)
-                        .build();
-                return firestoreOptions.getService();
             }
+            logger.warn("Firebase Service Account key '{}' not found in resources or filesystem. Initializing Firestore via Project ID: '{}'.",
+                    serviceAccountPath, projectId);
+            logger.info("NOTE: For live Firestore & FCM backend operations, place your Firebase Service Account JSON (from Firebase Console -> Project Settings -> Service accounts) into 'backend/src/main/resources/{}'",
+                    serviceAccountPath);
+
+            // Fallback: Initialize Firestore with Project ID (supports ADC / Google Cloud environment)
+            FirestoreOptions firestoreOptions = FirestoreOptions.newBuilder()
+                    .setProjectId(projectId)
+                    .build();
+            return firestoreOptions.getService();
         } catch (Exception e) {
             logger.warn("Unable to fully initialize Firebase/Firestore: {}. Falling back to standard configuration.", e.getMessage());
             FirestoreOptions firestoreOptions = FirestoreOptions.newBuilder()

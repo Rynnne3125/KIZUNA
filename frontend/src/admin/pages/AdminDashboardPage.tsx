@@ -2,18 +2,21 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AdminForbidden403 } from '../exception/AdminForbidden403';
 import { useAdminData } from '../hooks/useAdminData';
-import { AdminUser, Stage, Milestone, VocabularyItem, AiEvaluationAudit } from '../types/adminTypes';
+import { AdminUser, Stage, Milestone, VocabularyItem, AiEvaluationAudit, JlptExam } from '../types/adminTypes';
 import { adminService } from '../services/adminService';
 import { UserInspectorDrawer } from '../components/UserInspectorDrawer';
 import { CreateUserModal } from '../components/CreateUserModal';
 import { StageEditorModal } from '../components/StageEditorModal';
 import { MilestoneManagerDrawer } from '../components/MilestoneManagerDrawer';
 import { ContentEditorModal, ContentKind } from '../components/ContentEditorModal';
+import { ExamDetailModal } from '../components/ExamDetailModal';
+import { ExamDocxImportModal } from '../components/ExamDocxImportModal';
 import { AiGovernancePanel } from '../components/AiGovernancePanel';
 import { BulkCsvImportModal, BulkCsvKind } from '../components/BulkCsvImportModal';
 import { OperationsSettingsPanel } from '../components/OperationsSettingsPanel';
 
 import {
+  ADMIN_MENU_ITEMS,
   AdminMobileDrawer,
   AdminDesktopSidebar,
   AdminMobileBottomNav
@@ -29,6 +32,7 @@ import { ExamsSection } from '../components/dashboard/ExamsSection';
 import { KanjiSection } from '../components/dashboard/KanjiSection';
 import { ReportsSection } from '../components/dashboard/ReportsSection';
 import { AnalyticsSection } from '../components/dashboard/AnalyticsSection';
+import { NotificationsSection } from '../components/dashboard/NotificationsSection';
 
 export type { BentoBoxProps } from '../components/dashboard/BentoBox';
 
@@ -55,9 +59,33 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     loading, reloadAll, refreshGovernanceData
   } = useAdminData();
 
+  const VALID_ADMIN_TABS = useMemo(() => new Set(ADMIN_MENU_ITEMS.map(i => i.id)), []);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [activeMenu, setActiveMenu] = useState('overview');
+  const [activeMenu, setActiveMenu] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const validIds = new Set(ADMIN_MENU_ITEMS.map(i => i.id));
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get('tab');
+      if (fromUrl && validIds.has(fromUrl)) return fromUrl;
+      try {
+        const fromSession = sessionStorage.getItem('kizuna_admin_active_tab');
+        if (fromSession && validIds.has(fromSession)) return fromSession;
+      } catch {}
+    }
+    return 'overview';
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !VALID_ADMIN_TABS.has(activeMenu)) return;
+    try {
+      sessionStorage.setItem('kizuna_admin_active_tab', activeMenu);
+    } catch {}
+    const nextSearch = `?tab=${encodeURIComponent(activeMenu)}`;
+    if (window.location.pathname === '/admin' && window.location.search !== nextSearch) {
+      window.history.replaceState(window.history.state, '', `/admin${nextSearch}`);
+    }
+  }, [activeMenu, VALID_ADMIN_TABS]);
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
 
@@ -76,6 +104,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [contentModalOpen, setContentModalOpen] = useState(false);
   const [contentModalKind, setContentModalKind] = useState<ContentKind>('vocabulary');
   const [editingContentItem, setEditingContentItem] = useState<any | null>(null);
+  const [inspectingExam, setInspectingExam] = useState<JlptExam | null>(null);
+  const [isExamDocxModalOpen, setIsExamDocxModalOpen] = useState(false);
 
   const [isDark, setIsDark] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -341,7 +371,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       milestones={milestones}
                       onRefresh={() => refreshGovernanceData()}
                       onAuditResolved={handleAuditResolved}
-                      onConfigUpdated={updated => setAiConfig(updated)}
+                      onConfigUpdated={updated => {
+                        setAiConfig(updated);
+                        if (typeof updated.senseiEnabled === 'boolean') {
+                          setSystemSettings(prev => (prev ? { ...prev, aiSenseiEnabled: updated.senseiEnabled } : prev));
+                        }
+                      }}
                     />
                   )}
                   {activeMenu === 'stages' && (
@@ -390,6 +425,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     <GrammarSection
                       grammar={grammar}
                       onOpenContentModal={item => openContentModal('grammar', item)}
+                      onOpenBulkCsv={() => openBulkCsv('grammar')}
                     />
                   )}
                   {activeMenu === 'kanji' && (
@@ -403,6 +439,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     <ExamsSection
                       exams={exams}
                       onOpenContentModal={item => openContentModal('exam', item)}
+                      onInspectExam={examItem => setInspectingExam(examItem)}
+                      onOpenDocxImport={() => setIsExamDocxModalOpen(true)}
+                    />
+                  )}
+                  {activeMenu === 'notifications' && (
+                    <NotificationsSection
+                      users={users}
+                      onActivityChanged={() => refreshGovernanceData()}
                     />
                   )}
                   {activeMenu === 'operations' && (
@@ -410,7 +454,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       settings={systemSettings}
                       activityLogs={activityLogs}
                       curriculumSnapshot={{ stages, milestones, vocabulary, grammar, kanji, exams }}
-                      onSettingsUpdated={next => setSystemSettings(next)}
+                      onSettingsUpdated={next => {
+                        setSystemSettings(next);
+                        setAiConfig(prev => (prev ? { ...prev, senseiEnabled: next.aiSenseiEnabled } : prev));
+                      }}
                       onRefreshLogs={() => refreshGovernanceData()}
                       onSeedRestored={() => reloadAll()}
                     />
@@ -492,6 +539,38 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         onDeleted={handleContentDeleted}
       />
 
+      {/* MODAL XEM BÀI LÀM & CHỈNH SỬA TRỰC TIẾP ĐỀ THI JLPT */}
+      <ExamDetailModal
+        isOpen={Boolean(inspectingExam)}
+        exam={inspectingExam}
+        onClose={() => setInspectingExam(null)}
+        onExamSaved={updatedExam => {
+          setExams(prev => prev.map(e => (e.id === updatedExam.id ? { ...e, ...updatedExam } : e)));
+          setInspectingExam(prev => (prev && prev.id === updatedExam.id ? { ...prev, ...updatedExam } : prev));
+          void refreshGovernanceData();
+        }}
+        onExamDeleted={deletedId => {
+          setExams(prev => prev.filter(e => e.id !== deletedId));
+          setStats(prev => (prev ? { ...prev, totalExamsAvailable: Math.max(0, prev.totalExamsAvailable - 1) } : prev));
+          setInspectingExam(null);
+          void refreshGovernanceData();
+        }}
+      />
+
+      {/* MODAL TẢI LÊN ĐỀ THI JLPT (.DOCX) + UPLOAD AUDIO MP3 LÊN CATBOX.MOE */}
+      <ExamDocxImportModal
+        isOpen={isExamDocxModalOpen}
+        onClose={() => setIsExamDocxModalOpen(false)}
+        onExamCreated={(createdExam, openDetailImmediately) => {
+          setExams(prev => [createdExam, ...prev.filter(e => e.id !== createdExam.id)]);
+          setStats(prev => (prev ? { ...prev, totalExamsAvailable: prev.totalExamsAvailable + 1 } : prev));
+          if (openDetailImmediately) {
+            setInspectingExam(createdExam);
+          }
+          void refreshGovernanceData();
+        }}
+      />
+
       {/* MODAL NHẬP HÀNG LOẠT TỪ VỰNG / KANJI QUA CSV */}
       <BulkCsvImportModal
         isOpen={bulkCsvOpen}
@@ -500,6 +579,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         onImported={(kind, importedItems) => {
           if (kind === 'vocabulary') {
             setVocabulary(prev => [...importedItems, ...prev]);
+          } else if (kind === 'grammar') {
+            setGrammar(prev => [...importedItems, ...prev]);
           } else {
             setKanji(prev => [...importedItems, ...prev]);
           }

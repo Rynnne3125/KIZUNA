@@ -402,3 +402,37 @@ export interface LearningAnalyticsData {
   killerVocabulary: KillerKnowledgeItem[];
   killerKanji: KillerKnowledgeItem[];
 }
+
+export type NotificationDeliveryType = 'IMMEDIATE' | 'SCHEDULED' | 'DAILY';
+export type NotificationAudienceType = 'ALL' | 'SELECTED_USERS';
+
+export interface OneSignalConfigStatus {
+  configured: boolean;
+  appId: string;
+  hasApiKey: boolean;
+  maskedApiKey: string;
+}
+
+export interface NotificationCampaign {
+  id: string;
+  title: string;
+  message: string;
+  url?: string;
+  deliveryType: NotificationDeliveryType;
+  audienceType: NotificationAudienceType;
+  recipientUserIds: string[];
+  recipientLabels: string[];
+  scheduledAt?: string | null;
+  dailyTime?: string | null;
+  timezone?: string;
+  active: boolean;
+  status: 'SENT' | 'SCHEDULED' | 'ACTIVE_DAILY' | 'PAUSED' | 'CANCELLED' | 'SIMULATED' | 'FAILED' | string;
+  oneSignalNotificationId?: string | null;
+  deliveryNote?: string;
+  lastSentAt?: string | null;
+  lastTriggeredDate?: string | null;
+  sentCount: number;
+  createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
