@@ -3,6 +3,7 @@ export interface ScreeningAnswer {
   certificate: 'none' | 'failed_before' | 'has_n5' | 'has_n4' | 'has_n3' | 'other_cert';
   goal: 'it_career' | 'study_abroad' | 'pass_jlpt' | 'hobby';
   weeklyHours: 'less_3h' | '3_to_7h' | 'more_7h';
+  studyRecency?: 'currently' | 'recently' | 'long_ago';
 }
 
 export const JLPT_LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1'] as const;

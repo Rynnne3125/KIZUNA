@@ -15,7 +15,7 @@ import { validateEmail, validateFullName, validatePassword } from '../utils/auth
 import { useTheme } from '../hooks/useTheme';
 
 export interface LoginPageProps {
-  onLoginSuccess: (user: KizunaUser) => void;
+  onLoginSuccess: (user: KizunaUser, justRegistered?: boolean) => void;
   onCancel?: () => void;
   isOffline?: boolean;
   onRecheckNetwork?: () => Promise<any>;
@@ -362,7 +362,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       authService.clearPendingOtp();
       setSuccessMsg('Xác thực mã OTP thành công! Tài khoản của bạn đã được kích hoạt.');
       setTimeout(() => {
-        onLoginSuccess(res.user);
+        onLoginSuccess(res.user, true);
       }, 800);
     } catch (err: any) {
       setError(err.message || 'Lỗi tạo tài khoản. Vui lòng thử lại sau.');

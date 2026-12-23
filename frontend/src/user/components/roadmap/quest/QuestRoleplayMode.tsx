@@ -48,6 +48,8 @@ export const QuestRoleplayMode: React.FC<QuestRoleplayModeProps> = ({
   const [pasteWarning, setPasteWarning] = useState<string | null>(null);
 
   const [evaluatingSensei, setEvaluatingSensei] = useState(false);
+  const showModelPicker = import.meta.env.DEV || import.meta.env.VITE_SENSEI_QWEN_ENABLED === 'true';
+  const [senseiProvider, setSenseiProvider] = useState<'GEMINI' | 'QWEN'>(showModelPicker ? 'QWEN' : 'GEMINI');
   const [senseiResult, setSenseiResult] = useState<AiSenseiEvaluationResult | null>(null);
   const [senseiDisabledNotice, setSenseiDisabledNotice] = useState<string | null>(null);
   const [aiSenseiEnabled, setAiSenseiEnabled] = useState(true);
@@ -91,6 +93,7 @@ export const QuestRoleplayMode: React.FC<QuestRoleplayModeProps> = ({
     setPasteWarning(null);
     setSenseiDisabledNotice(null);
     setEvaluatingSensei(true);
+    setSenseiResult(null);
     setShowAppealForm(false);
     setAppealSubmittedId(null);
 
@@ -105,6 +108,7 @@ export const QuestRoleplayMode: React.FC<QuestRoleplayModeProps> = ({
         .slice(0, 15);
 
       const result = await aiSenseiService.evaluateSentence({
+        provider: senseiProvider,
         milestoneId: milestone.id,
         milestoneTitle: milestone.title,
         dialogueTitle: currentDialogue.title,
@@ -479,7 +483,15 @@ export const QuestRoleplayMode: React.FC<QuestRoleplayModeProps> = ({
                 </div>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+                {showModelPicker && (
+                <select aria-label="Model chấm hội thoại" value={senseiProvider} disabled={!aiSenseiEnabled || evaluatingSensei}
+                  onChange={event => setSenseiProvider(event.target.value === 'QWEN' ? 'QWEN' : 'GEMINI')}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                  <option value="GEMINI">Gemini</option>
+                  <option value="QWEN">Qwen</option>
+                </select>
+                )}
                 <button
                   onClick={handleEvaluateDialogue}
                   disabled={!aiSenseiEnabled || !learnerInput.trim() || evaluatingSensei}

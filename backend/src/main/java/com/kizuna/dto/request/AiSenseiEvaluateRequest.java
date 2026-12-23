@@ -7,6 +7,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class AiSenseiEvaluateRequest {
+    public enum Provider { GEMINI, QWEN }
+    private Provider provider = Provider.GEMINI;
+
+    public Provider getProvider() { return provider; }
+    public void setProvider(Provider provider) { this.provider = provider; }
 
     private String milestoneId;
     private String milestoneTitle;

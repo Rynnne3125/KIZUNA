@@ -27,7 +27,7 @@ jobs:
         working-directory: backend
         run: |
           chmod +x gradlew
-          ./gradlew test --no-daemon
+          ./gradlew test --no-daemon -Porg.gradle.java.installations.paths="$JAVA_HOME"
       - name: Upload backend test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -46,7 +46,7 @@ jobs:
           java-version: '21'
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
@@ -68,7 +68,7 @@ jobs:
         working-directory: backend
         run: |
           chmod +x gradlew
-          nohup ./gradlew bootRun --no-daemon > /tmp/kizuna-backend.log 2>&1 &
+          nohup ./gradlew bootRun --no-daemon -Porg.gradle.java.installations.paths="$JAVA_HOME" > /tmp/kizuna-backend.log 2>&1 &
           for i in $(seq 1 60); do
             if curl -sf http://127.0.0.1:3000/api/v1/health >/dev/null; then
               echo "Backend is ready."

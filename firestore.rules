@@ -29,7 +29,7 @@ rules_version = '2';
 //   - lastAntiCheatNote: string (optional/nullable, <= 500 chars; admin-only on update)
 //   - lastStudiedAt, createdAt, updatedAt: timestamp or ISO string <= 64 chars (optional/nullable)
 //
-// Master Curriculum Collections (read: signed-in; write: admin):
+// Master Curriculum Collections (read: public; write: admin):
 //   stages, milestones, milestone_quests, vocabulary_items, kanji_dictionary,
 //   grammar_items, jlpt_exam_catalog, jlpt_exams, video_lessons, exam_ai_explanations_v2
 //
@@ -332,45 +332,45 @@ service cloud.firestore {
         isOptionalTimestampOrIso(data, 'createdAt');
     }
 
-    // Master curriculum is read-only for learners and writable only by admins
+    // Master curriculum is publicly readable (no PII) and writable only by admins
     match /stages/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /milestones/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /milestone_quests/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /vocabulary_items/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /kanji_dictionary/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /grammar_items/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /jlpt_exam_catalog/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /jlpt_exams/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /video_lessons/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
     match /exam_ai_explanations_v2/{docId} {
-      allow read: if isSignedIn();
+      allow read: if true;
       allow write: if isAdmin();
     }
 

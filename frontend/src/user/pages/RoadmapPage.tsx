@@ -6,6 +6,10 @@ import { soundService } from '../services/soundService';
 import { Stage, Milestone } from '../types/kizuna';
 import { User } from '../types/auth';
 import { RoadmapMilestoneDetail } from '../components/roadmap/RoadmapMilestoneDetail';
+import { getRoadmapAccess, placementService, type PlacementAssessmentResult } from '../services/placementService';
+import { comparePlacementVersions } from '../services/placementStorage';
+import { OfflineReviewPanel } from '../components/roadmap/OfflineReviewPanel';
+import type { SrsRoundSummary } from '../services/srsRoundHistory';
 import { 
   Flame, 
   Zap, 
@@ -78,13 +82,26 @@ const cleanMilestoneTitle = (title?: string) => {
     .trim();
 };
 
-export const RoadmapPage: React.FC = () => {
+interface RoadmapPageProps {
+  isOffline?: boolean;
+  reviewDestination?: { milestoneId: string; review?: SrsRoundSummary };
+  onReviewDestinationOpened?: () => void;
+  onOpenPlacement?: () => void;
+  placementDestination?: PlacementAssessmentResult | null;
+  onPlacementDestinationOpened?: () => void;
+}
+
+export const RoadmapPage: React.FC<RoadmapPageProps> = ({
+  isOffline = false, reviewDestination, onReviewDestinationOpened, onOpenPlacement, placementDestination = null, onPlacementDestinationOpened
+}) => {
   const [currentUser, setCurrentUser] = useState<User | null>(() => authService.getCurrentUser());
   const [userProgress, setUserProgress] = useState<UserRoadmapProgress | null>(null);
 
   const [stages, setStages] = useState<Stage[]>([]);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [loading, setLoading] = useState(true);
+  const [placement, setPlacement] = useState<PlacementAssessmentResult | null>(null);
+  const [offlineReview, setOfflineReview] = useState<SrsRoundSummary>();
 
   // Navigation hierarchy: Level -> Stage -> Milestone/Lesson
   const [selectedLevel, setSelectedLevel] = useState<JlptLevelKey>(() => {
@@ -117,18 +134,22 @@ export const RoadmapPage: React.FC = () => {
 
       try {
         const u = authService.getCurrentUser();
-        if (u) {
-          setCurrentUser(u);
-          const prog = await progressService.getUserRoadmapProgress(u.id);
-          setUserProgress(prog);
-        }
-
-        const [s, m] = await Promise.all([
+        if (u) setCurrentUser(u);
+        const [s, m, prog, result] = await Promise.all([
           kizunaService.getStages(),
-          kizunaService.getMilestones()
+          kizunaService.getMilestones(),
+          u ? progressService.getUserRoadmapProgress(u.id) : Promise.resolve(null),
+          u ? placementService.checkUserPlacementStatus(u.id) : Promise.resolve(null)
         ]);
         setStages(s);
         setMilestones(m);
+        setUserProgress(prog);
+        if (result) setPlacement(previous => !previous || comparePlacementVersions(result, previous) >= 0 ? result : previous);
+        if (result) {
+          const access = getRoadmapAccess(s, m, prog?.completedMilestones ?? [], result);
+          const level = access.lastAccessibleStage?.jlptLevel;
+          if (level) setSelectedLevel(level);
+        }
       } finally {
         setLoading(false);
       }
@@ -145,11 +166,54 @@ export const RoadmapPage: React.FC = () => {
         progressService.getUserRoadmapProgress(fresh.id).then(prog => {
           setUserProgress(prog);
         });
+        void placementService.checkUserPlacementStatus(fresh.id).then(result => {
+          if (result) setPlacement(previous => !previous || comparePlacementVersions(result, previous) >= 0 ? result : previous);
+        });
       }
     };
     window.addEventListener('kizuna_user_updated', handleUserUpdate);
     return () => window.removeEventListener('kizuna_user_updated', handleUserUpdate);
   }, []);
+
+  const access = useMemo(() => getRoadmapAccess(
+    stages, milestones.filter(m => m.isActive !== false && (m as any).active !== false),
+    userProgress?.completedMilestones ?? [], placement
+  ), [stages, milestones, userProgress?.completedMilestones, placement]);
+
+  const reviewLessons = useMemo(() => milestones.filter(lesson =>
+    access.unlockedMilestoneIds.has(lesson.id) && lesson.isActive !== false && lesson.active !== false &&
+    (!lesson.milestone_type || lesson.milestone_type === 'LESSON')
+  ), [milestones, access]);
+
+  useEffect(() => {
+    if (!reviewDestination || loading) return;
+    const lesson = reviewLessons.find(item => item.id === reviewDestination.milestoneId);
+    const stage = lesson && stages.find(item => item.id === (lesson.stageId || lesson.stage_id));
+    if (lesson && stage) {
+      setSelectedLevel(stage.jlptLevel ?? 'N5');
+      setSelectedStage(stage);
+      setSelectedMilestone(lesson);
+      setOfflineReview(reviewDestination.review);
+      setViewMode('LESSON');
+    }
+    onReviewDestinationOpened?.();
+  }, [reviewDestination, loading, reviewLessons, stages, onReviewDestinationOpened]);
+
+  useEffect(() => {
+    if (!placementDestination || loading) return;
+    const destinationAccess = getRoadmapAccess(stages, milestones.filter(m => m.isActive !== false && (m as any).active !== false),
+      userProgress?.completedMilestones ?? [], placementDestination);
+    const suggested = placementDestination.aiAssessment && destinationAccess.placementTarget;
+    const stage = suggested?.stage ?? destinationAccess.lastAccessibleStage;
+    if (!stage) return;
+    setPlacement(placementDestination);
+    setOfflineReview(undefined);
+    setSelectedLevel(stage.jlptLevel ?? 'N5');
+    setSelectedStage(stage);
+    setSelectedMilestone(suggested?.milestone ?? null);
+    setViewMode(suggested ? 'LESSON' : 'MILESTONES');
+    onPlacementDestinationOpened?.();
+  }, [placementDestination, loading, stages, milestones, userProgress?.completedMilestones, onPlacementDestinationOpened]);
 
   // Filter stages of selected level
   const levelStages = useMemo(() => {
@@ -171,18 +235,6 @@ export const RoadmapPage: React.FC = () => {
       })
       .sort((a, b) => ((a.orderIndex ?? (a as any).order_index ?? 0) - (b.orderIndex ?? (b as any).order_index ?? 0)));
   }, [milestones, selectedStage?.id]);
-
-  // Check if a stage is completed based on its active milestones
-  const isStageCompleted = (st?: Stage) => {
-    if (!st) return false;
-    const mils = milestones.filter(m => {
-      const sid = m.stageId || (m as any).stage_id;
-      const isActive = m.isActive !== false && (m as any).active !== false;
-      return sid === st.id && isActive;
-    });
-    if (mils.length === 0) return false;
-    return mils.every(m => userProgress?.completedMilestones?.includes(m.id));
-  };
 
   // Tự động ngắt toàn bộ âm thanh khi người dùng rời khỏi trang lộ trình
   useEffect(() => {
@@ -214,13 +266,14 @@ export const RoadmapPage: React.FC = () => {
     } catch {}
   };
 
-  const handleSelectMilestone = (ms: Milestone, isUnlocked: boolean) => {
+  const handleSelectMilestone = (ms: Milestone, isUnlocked: boolean, review?: SrsRoundSummary) => {
     if (!isUnlocked) {
       setLockedNotice(`Mốc "${ms.title}" đang khóa. Bạn cần hoàn thành mốc học tập trước đó để mở khóa!`);
       setTimeout(() => setLockedNotice(null), 3500);
       return;
     }
     soundService.stop();
+    setOfflineReview(review);
     setSelectedMilestone(ms);
     setViewMode('LESSON');
     try {
@@ -319,6 +372,54 @@ export const RoadmapPage: React.FC = () => {
         </div>
       </div>
 
+      {currentUser && viewMode === 'STAGES' && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-white p-4 dark:border-emerald-900 dark:bg-slate-900">
+          <div>
+            <h2 className="font-extrabold text-slate-900 dark:text-white">{placement?.levelTitle ?? 'Kiểm tra trình độ JLPT'}</h2>
+            {placement && access.lastAccessibleStage && (
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                Chặng học tiếp theo · {access.lastAccessibleStage.jlptLevel} · {cleanStageTitle(access.lastAccessibleStage.title)}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {placement?.aiAssessment && access.placementTarget && (
+              <button type="button" onClick={() => {
+                const { stage, milestone } = access.placementTarget!;
+                setSelectedLevel(stage.jlptLevel ?? 'N5');
+                setSelectedStage(stage);
+                handleSelectMilestone(milestone, access.unlockedMilestoneIds.has(milestone.id));
+              }} className="rounded-xl border border-emerald-600 px-4 py-2 text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                Bài học đề xuất
+              </button>
+            )}
+            {onOpenPlacement && <button type="button" onClick={onOpenPlacement} className="rounded-xl border border-emerald-600 px-4 py-2 text-sm font-bold text-emerald-700 dark:text-emerald-300">
+              {placement ? 'Làm lại bài test' : 'Bắt đầu xếp lớp'}
+            </button>}
+            {placement && access.lastAccessibleStage && <button type="button" onClick={() => {
+              const stage = access.lastAccessibleStage!;
+              setSelectedLevel(stage.jlptLevel ?? 'N5');
+              handleSelectStage(stage, true);
+            }} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700">
+              Vào học chặng này ngay
+            </button>}
+          </div>
+        </section>
+      )}
+
+      {currentUser && (
+        <OfflineReviewPanel key={currentUser.id} userId={currentUser.id}
+          visible={isOffline && viewMode === 'STAGES'} lessons={reviewLessons} stages={stages}
+          onOpenLesson={(lesson, review) => {
+            const stage = stages.find(item => item.id === (lesson.stageId || lesson.stage_id));
+            if (!stage || !access.unlockedMilestoneIds.has(lesson.id)) return;
+            setSelectedLevel(stage.jlptLevel ?? 'N5');
+            setSelectedStage(stage);
+            handleSelectMilestone(lesson, true, review);
+          }}
+        />
+      )}
+
       {/* 2. BREADCRUMBS TRAIL (Responsive một dòng, cuộn ngang mượt mà trên Mobile) */}
       <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-500 dark:text-slate-400 px-1 overflow-x-auto whitespace-nowrap scrollbar-none py-1">
         <span
@@ -391,7 +492,8 @@ export const RoadmapPage: React.FC = () => {
               const completedCount = stageMils.filter(m => userProgress?.completedMilestones?.includes(m.id)).length;
               const percent = stageMils.length > 0 ? Math.round((completedCount / stageMils.length) * 100) : 0;
               const isComp = completedCount === stageMils.length && stageMils.length > 0;
-              const isStageUnlocked = isComp || completedCount > 0 || idx === 0 || isStageCompleted(levelStages[idx - 1]);
+              const isStageUnlocked = stageMils.some(m => access.unlockedMilestoneIds.has(m.id) ||
+                (userProgress?.completedQuests?.[m.id]?.length ?? 0) > 0) || completedCount > 0;
 
               return (
                 <div
@@ -496,12 +598,8 @@ export const RoadmapPage: React.FC = () => {
           <div className="space-y-3">
             {stageMilestones.map((ms, idx) => {
               const isCompleted = userProgress?.completedMilestones?.includes(ms.id) || false;
-              const stageIdx = selectedStage ? levelStages.findIndex(s => s.id === selectedStage.id) : 0;
-              const isFirstOfStage1 = stageIdx <= 0 && idx === 0;
-              const prevCompleted = idx > 0 ? (userProgress?.completedMilestones?.includes(stageMilestones[idx - 1].id) || false) : false;
-              const prevStageComp = stageIdx > 0 ? isStageCompleted(levelStages[stageIdx - 1]) : false;
               const hasQuestProgress = (userProgress?.completedQuests?.[ms.id]?.length || 0) > 0;
-              const isUnlocked = isCompleted || hasQuestProgress || isFirstOfStage1 || (idx === 0 ? prevStageComp : prevCompleted);
+              const isUnlocked = isCompleted || hasQuestProgress || access.unlockedMilestoneIds.has(ms.id);
               const isBoss = ms.milestone_type === 'BOSS_CHALLENGE' || idx === stageMilestones.length - 1;
 
               return (
@@ -627,12 +725,15 @@ export const RoadmapPage: React.FC = () => {
         /* ================= TẦNG 4: BÀI HỌC CHI TIẾT & BÀI TẬP ================= */
         selectedMilestone && (
           <RoadmapMilestoneDetail
+            unlockAllQuests={access.placementUnlockedMilestoneIds.has(selectedMilestone.id)}
+            key={selectedMilestone.id + (offlineReview ? '-review' : '')}
+            offlineReview={offlineReview?.milestoneId === selectedMilestone.id ? offlineReview : undefined}
             milestone={selectedMilestone}
             stage={selectedStage}
             level={selectedLevel}
             userId={currentUser?.id}
             userProgress={userProgress}
-            onBack={handleBackToMilestones}
+            onBack={offlineReview ? handleBackToStages : handleBackToMilestones}
             onProgressUpdate={updated => {
               setUserProgress(updated);
               const fresh = authService.getCurrentUser();
