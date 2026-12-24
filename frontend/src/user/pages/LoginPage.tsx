@@ -99,7 +99,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   useEffect(() => {
     let active = true;
-    const loadRegistrationPolicy = () => {
+    const loadRegistrationPolicy = (evt?: Event) => {
+      const detail = (evt as CustomEvent<{ allowNewRegistrations?: boolean }> | undefined)?.detail;
+      if (detail && typeof detail.allowNewRegistrations === 'boolean') {
+        if (active) {
+          setAllowNewRegistrations(detail.allowNewRegistrations);
+        }
+        return;
+      }
       fetchPublicSystemStatus()
         .then(status => {
           if (active) {

@@ -16,7 +16,8 @@ const { outputFiles } = await build({
       "export * from './src/user/utils/authValidation';",
       "export * from './src/user/services/progressService';",
       "export * from './src/user/services/dailyQuestService';",
-      "export * from './src/user/services/networkService';"
+      "export * from './src/user/services/networkService';",
+      "export * from './src/user/services/systemStatusService';"
     ].join('\n'),
     resolveDir: process.cwd()
   },
@@ -173,7 +174,9 @@ const {
   progressService,
   dailyQuestService,
   networkService,
-  validateFullName
+  validateFullName,
+  fetchPublicSystemStatus,
+  LOCAL_SYSTEM_SETTINGS_KEY
 } = await import(pathToFileURL(bundle));
 
 beforeEach(() => {
@@ -464,4 +467,37 @@ test('OTP registration falls back cleanly when Firebase Email/Password is disabl
     () => authService.sendRegistrationOtp('newperson@example.com', 'Trần Văn Nam'),
     /tạm đóng/i
   );
+
+  // Stale backend response with older updatedAt must never overwrite newer saved local settings
+  localStore.set(
+    LOCAL_SYSTEM_SETTINGS_KEY,
+    JSON.stringify({
+      maintenanceMode: false,
+      maintenanceMessage: 'msg',
+      allowNewRegistrations: true,
+      aiSenseiEnabled: true,
+      updatedAt: '2026-12-24T08:10:00.000Z'
+    })
+  );
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/api/v1/system/status')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: {
+            maintenanceMode: false,
+            allowNewRegistrations: false,
+            aiSenseiEnabled: true,
+            updatedAt: '2026-12-24T08:00:00.000Z'
+          }
+        })
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const resolved = await fetchPublicSystemStatus();
+  assert.equal(resolved.allowNewRegistrations, true);
+  assert.equal(JSON.parse(localStore.get(LOCAL_SYSTEM_SETTINGS_KEY)).allowNewRegistrations, true);
 });

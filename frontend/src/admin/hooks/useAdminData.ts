@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import type { SetStateAction } from 'react';
 import { adminService } from '../services/adminService';
 import {
   AdminUser, AiEvaluationAudit, AdminSystemStats,
@@ -22,9 +23,15 @@ export function useAdminData() {
   const [aiConfig, setAiConfig] = useState<AiRuntimeConfig | null>(null);
   const [anomalies, setAnomalies] = useState<AntiCheatAnomaly[]>([]);
   const [activityLogs, setActivityLogs] = useState<AdminActivityLog[]>([]);
-  const [systemSettings, setSystemSettings] = useState<SystemSettings | null>(null);
+  const [systemSettings, setSystemSettingsRaw] = useState<SystemSettings | null>(null);
+  const settingsMutationVersionRef = useRef(0);
   const [backendStatus, setBackendStatus] = useState<BackendConnectionStatus>(() => adminService.getBackendStatus());
   const [loading, setLoading] = useState(true);
+
+  const setSystemSettings = useCallback((next: SetStateAction<SystemSettings | null>) => {
+    settingsMutationVersionRef.current += 1;
+    setSystemSettingsRaw(next);
+  }, []);
 
   useEffect(() => {
     return adminService.subscribeBackendStatus(setBackendStatus);
@@ -32,8 +39,9 @@ export function useAdminData() {
 
   const loadAllData = useCallback(async () => {
     setLoading(true);
+    const settingsVersionAtStart = settingsMutationVersionRef.current;
     try {
-      const [u, a, st, m, v, g, k, e] = await Promise.all([
+      const [u, a, st, m, v, g, k, e, sysSettings] = await Promise.all([
         adminService.getUsers(),
         adminService.getAiAudits(),
         adminService.getStages(),
@@ -41,7 +49,8 @@ export function useAdminData() {
         adminService.getVocabulary(),
         adminService.getGrammar(),
         adminService.getKanji(),
-        adminService.getExams()
+        adminService.getExams(),
+        adminService.getSystemSettings()
       ]);
 
       const computedStats: AdminSystemStats = {
@@ -63,17 +72,19 @@ export function useAdminData() {
       setGrammar(g);
       setKanji(k);
       setExams(e);
+      if (settingsMutationVersionRef.current === settingsVersionAtStart) {
+        setSystemSettingsRaw(sysSettings);
+      }
 
       setLoading(false);
 
-      // Load Analytics, AI Placement Monitor, Anti-Cheat Anomalies, Activity Logs & System Settings asynchronously
-      const [analyticsData, monitorData, cfgData, anomalyList, logsList, sysSettings] = await Promise.all([
+      // Load Analytics, AI Placement Monitor, Anti-Cheat Anomalies & Activity Logs asynchronously
+      const [analyticsData, monitorData, cfgData, anomalyList, logsList] = await Promise.all([
         adminService.getLearningAnalytics({ users: u, stages: st, milestones: m, vocabulary: v, kanji: k }),
         adminService.getAiPlacementMonitor(u, a),
         adminService.getAiConfig(),
         adminService.scanAntiCheatAnomalies(u),
-        adminService.getActivityLogs(100),
-        adminService.getSystemSettings()
+        adminService.getActivityLogs(100)
       ]);
 
       setAnalytics(analyticsData);
@@ -81,7 +92,6 @@ export function useAdminData() {
       setAiConfig(cfgData);
       setAnomalies(anomalyList);
       setActivityLogs(logsList);
-      setSystemSettings(sysSettings);
       setBackendStatus(adminService.getBackendStatus());
     } catch (err) {
       console.error('[useAdminData] Error loading admin dashboard data:', err);

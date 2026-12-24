@@ -69,7 +69,10 @@ function normalizeStatus(raw: any): PublicSystemStatus {
  */
 export async function fetchPublicSystemStatus(): Promise<PublicSystemStatus> {
   const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const localStatus = readLocalSettings();
+  const localTime = parseTimestampMs(localStatus?.updatedAt);
 
+  let apiStatus: PublicSystemStatus | null = null;
   if (!isOffline) {
     try {
       const res = await fetch(`${API_BASE_URL}/api/v1/system/status`, {
@@ -79,16 +82,21 @@ export async function fetchPublicSystemStatus(): Promise<PublicSystemStatus> {
         const json = await res.json();
         const data = json?.data;
         if (data && typeof data.maintenanceMode === 'boolean') {
-          const normalized = normalizeStatus(data);
-          try {
-            localStorage.setItem(LOCAL_SYSTEM_SETTINGS_KEY, JSON.stringify(normalized));
-          } catch {}
-          return normalized;
+          apiStatus = normalizeStatus(data);
         }
       }
     } catch {
       // Backend unreachable; fall back to Firestore + localStorage
     }
+  }
+
+  const apiTime = parseTimestampMs(apiStatus?.updatedAt);
+  // Fast path: Backend responded and is at least as fresh as any local cached settings
+  if (apiStatus && (apiTime >= localTime)) {
+    try {
+      localStorage.setItem(LOCAL_SYSTEM_SETTINGS_KEY, JSON.stringify(apiStatus));
+    } catch {}
+    return apiStatus;
   }
 
   let fsStatus: PublicSystemStatus | null = null;
@@ -103,13 +111,29 @@ export async function fetchPublicSystemStatus(): Promise<PublicSystemStatus> {
     }
   }
 
-  const localStatus = readLocalSettings();
+  const candidates = [apiStatus, fsStatus, localStatus].filter(
+    (item): item is PublicSystemStatus => item !== null
+  );
 
-  if (fsStatus && localStatus) {
-    const fsTime = parseTimestampMs(fsStatus.updatedAt);
-    const localTime = parseTimestampMs(localStatus.updatedAt);
-    return localTime > fsTime ? localStatus : fsStatus;
+  if (candidates.length === 0) {
+    return DEFAULT_PUBLIC_SYSTEM_STATUS;
   }
 
-  return fsStatus || localStatus || DEFAULT_PUBLIC_SYSTEM_STATUS;
+  let best = candidates[0];
+  let bestTime = parseTimestampMs(best.updatedAt);
+  for (let i = 1; i < candidates.length; i++) {
+    const candidateTime = parseTimestampMs(candidates[i].updatedAt);
+    if (candidateTime > bestTime) {
+      best = candidates[i];
+      bestTime = candidateTime;
+    }
+  }
+
+  if (bestTime >= localTime) {
+    try {
+      localStorage.setItem(LOCAL_SYSTEM_SETTINGS_KEY, JSON.stringify(best));
+    } catch {}
+  }
+
+  return best;
 }

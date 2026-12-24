@@ -113,9 +113,20 @@ export default function App() {
 
   useEffect(() => {
     void checkMaintenanceStatus();
-    window.addEventListener('kizuna_system_settings_updated', checkMaintenanceStatus);
+    const handleSettingsUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ maintenanceMode?: boolean; maintenanceMessage?: string }>).detail;
+      if (detail && typeof detail.maintenanceMode === 'boolean') {
+        setMaintenanceState(prev => ({
+          active: Boolean(detail.maintenanceMode),
+          message: detail.maintenanceMessage || prev.message
+        }));
+        return;
+      }
+      void checkMaintenanceStatus();
+    };
+    window.addEventListener('kizuna_system_settings_updated', handleSettingsUpdated);
     return () => {
-      window.removeEventListener('kizuna_system_settings_updated', checkMaintenanceStatus);
+      window.removeEventListener('kizuna_system_settings_updated', handleSettingsUpdated);
     };
   }, [user?.id, activeTab, checkMaintenanceStatus]);
 
