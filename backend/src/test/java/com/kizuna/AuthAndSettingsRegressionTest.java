@@ -172,7 +172,8 @@ public class AuthAndSettingsRegressionTest {
         mockMvc.perform(get("/api/v1/system/status"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.allowNewRegistrations", is(false)))
-                .andExpect(jsonPath("$.data.aiSenseiEnabled", is(false)));
+                .andExpect(jsonPath("$.data.aiSenseiEnabled", is(false)))
+                .andExpect(jsonPath("$.data.updatedAt", not(emptyOrNullString())));
 
         mockMvc.perform(get("/api/v1/admin/ai/config").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())

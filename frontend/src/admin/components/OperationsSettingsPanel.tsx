@@ -60,6 +60,7 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
   );
   const [allowNewRegistrations, setAllowNewRegistrations] = useState(settings?.allowNewRegistrations ?? true);
   const [aiSenseiEnabled, setAiSenseiEnabled] = useState(settings?.aiSenseiEnabled ?? true);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsFeedback, setSettingsFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
@@ -74,13 +75,13 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
   const [refreshingLogs, setRefreshingLogs] = useState(false);
 
   useEffect(() => {
-    if (settings) {
+    if (settings && !hasUnsavedChanges) {
       setMaintenanceMode(Boolean(settings.maintenanceMode));
       if (settings.maintenanceMessage) setMaintenanceMessage(settings.maintenanceMessage);
       setAllowNewRegistrations(settings.allowNewRegistrations !== false);
       setAiSenseiEnabled(settings.aiSenseiEnabled !== false);
     }
-  }, [settings]);
+  }, [settings, hasUnsavedChanges]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,6 +97,7 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
       setMaintenanceMode(Boolean(saved.maintenanceMode));
       setAllowNewRegistrations(saved.allowNewRegistrations !== false);
       setAiSenseiEnabled(saved.aiSenseiEnabled !== false);
+      setHasUnsavedChanges(false);
       onSettingsUpdated(saved);
       const summaryParts = [
         `Bảo trì: ${saved.maintenanceMode ? 'ĐANG BẬT' : 'TẮT'}`,
@@ -107,8 +109,11 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
         msg: `Đã lưu cài đặt hệ thống (${summaryParts.join(' • ')}).`
       });
       await onRefreshLogs();
-    } catch {
-      setSettingsFeedback({ type: 'error', msg: 'Không thể lưu cài đặt hệ thống.' });
+    } catch (err: any) {
+      setSettingsFeedback({
+        type: 'error',
+        msg: err?.message || 'Không thể lưu cài đặt hệ thống.'
+      });
     } finally {
       setSavingSettings(false);
     }
@@ -229,7 +234,10 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
             </div>
             <button
               type="button"
-              onClick={() => setMaintenanceMode(prev => !prev)}
+              onClick={() => {
+                setMaintenanceMode(prev => !prev);
+                setHasUnsavedChanges(true);
+              }}
               className={`relative inline-flex h-7 w-13 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
                 maintenanceMode ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'
               }`}
@@ -247,7 +255,10 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
             <textarea
               rows={2}
               value={maintenanceMessage}
-              onChange={e => setMaintenanceMessage(e.target.value)}
+              onChange={e => {
+                setMaintenanceMessage(e.target.value);
+                setHasUnsavedChanges(true);
+              }}
               className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm"
             />
           </div>
@@ -268,7 +279,10 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
                 role="switch"
                 aria-checked={allowNewRegistrations}
                 aria-label="Cho phép đăng ký mới"
-                onClick={() => setAllowNewRegistrations(prev => !prev)}
+                onClick={() => {
+                  setAllowNewRegistrations(prev => !prev);
+                  setHasUnsavedChanges(true);
+                }}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
                   allowNewRegistrations ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
                 }`}
@@ -296,7 +310,10 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
                 role="switch"
                 aria-checked={aiSenseiEnabled}
                 aria-label="AI Sensei Quest 4"
-                onClick={() => setAiSenseiEnabled(prev => !prev)}
+                onClick={() => {
+                  setAiSenseiEnabled(prev => !prev);
+                  setHasUnsavedChanges(true);
+                }}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
                   aiSenseiEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
                 }`}
@@ -311,9 +328,16 @@ export const OperationsSettingsPanel: React.FC<OperationsSettingsPanelProps> = (
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-            <span className="text-[11px] text-slate-400 text-center sm:text-left">
-              {settings?.updatedAt ? `Cập nhật bởi ${settings.updatedBy || 'Admin'} • ${new Date(settings.updatedAt).toLocaleString('vi-VN')}` : ''}
-            </span>
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+              {hasUnsavedChanges && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                  Có thay đổi chưa lưu — nhấn Lưu để áp dụng
+                </span>
+              )}
+              <span className="text-[11px] text-slate-400">
+                {settings?.updatedAt ? `Cập nhật bởi ${settings.updatedBy || 'Admin'} • ${new Date(settings.updatedAt).toLocaleString('vi-VN')}` : ''}
+              </span>
+            </div>
             <Button type="submit" disabled={savingSettings} className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl cursor-pointer w-full sm:w-auto h-10">
               <Save className="w-4 h-4 mr-1.5" />
               {savingSettings ? 'Đang lưu...' : 'Lưu Cài Đặt Hệ Thống'}

@@ -1497,38 +1497,6 @@ export const adminService = {
   // SYSTEM SETTINGS & MAINTENANCE MODE
   // =========================================================================
   async getSystemSettings(): Promise<SystemSettings> {
-    const apiRes = await adminApiClient.request<SystemSettings>('/api/v1/admin/settings');
-    if (apiRes.ok && apiRes.data) {
-      const normalized: SystemSettings = {
-        ...DEFAULT_SYSTEM_SETTINGS,
-        ...apiRes.data,
-        maintenanceMode: Boolean(apiRes.data.maintenanceMode),
-        allowNewRegistrations: apiRes.data.allowNewRegistrations !== false,
-        aiSenseiEnabled: apiRes.data.aiSenseiEnabled !== false
-      };
-      try {
-        localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(normalized));
-      } catch {}
-      return normalized;
-    }
-
-    let fsSettings: SystemSettings | null = null;
-    if (!isFirestoreDummy) {
-      try {
-        const snap = await withFirestoreTimeout(getDoc(doc(db, 'system_config', 'settings')), 6000);
-        if (snap.exists()) {
-          const data = snap.data() as Partial<SystemSettings>;
-          fsSettings = {
-            ...DEFAULT_SYSTEM_SETTINGS,
-            ...data,
-            maintenanceMode: Boolean(data.maintenanceMode),
-            allowNewRegistrations: data.allowNewRegistrations !== false,
-            aiSenseiEnabled: data.aiSenseiEnabled !== false
-          };
-        }
-      } catch {}
-    }
-
     let localSettings: SystemSettings | null = null;
     try {
       const local = localStorage.getItem(LOCAL_SETTINGS_KEY);
@@ -1544,13 +1512,60 @@ export const adminService = {
       }
     } catch {}
 
-    if (fsSettings && localSettings) {
-      return parseTimestampMs(localSettings.updatedAt) > parseTimestampMs(fsSettings.updatedAt)
-        ? localSettings
-        : fsSettings;
+    let apiSettings: SystemSettings | null = null;
+    const apiRes = await adminApiClient.request<SystemSettings>('/api/v1/admin/settings');
+    if (apiRes.ok && apiRes.data) {
+      apiSettings = {
+        ...DEFAULT_SYSTEM_SETTINGS,
+        ...apiRes.data,
+        maintenanceMode: Boolean(apiRes.data.maintenanceMode),
+        allowNewRegistrations: apiRes.data.allowNewRegistrations !== false,
+        aiSenseiEnabled: apiRes.data.aiSenseiEnabled !== false
+      };
     }
 
-    return fsSettings || localSettings || { ...DEFAULT_SYSTEM_SETTINGS };
+    const apiTime = parseTimestampMs(apiSettings?.updatedAt);
+    const localTime = parseTimestampMs(localSettings?.updatedAt);
+
+    let fsSettings: SystemSettings | null = null;
+    if (!isFirestoreDummy && (!apiSettings || apiTime === 0 || localTime > apiTime)) {
+      try {
+        const snap = await withFirestoreTimeout(getDoc(doc(db, 'system_config', 'settings')), 6000);
+        if (snap.exists()) {
+          const data = snap.data() as Partial<SystemSettings>;
+          fsSettings = {
+            ...DEFAULT_SYSTEM_SETTINGS,
+            ...data,
+            maintenanceMode: Boolean(data.maintenanceMode),
+            allowNewRegistrations: data.allowNewRegistrations !== false,
+            aiSenseiEnabled: data.aiSenseiEnabled !== false
+          };
+        }
+      } catch {}
+    }
+
+    const candidates = [apiSettings, fsSettings, localSettings].filter(
+      (item): item is SystemSettings => item !== null
+    );
+
+    if (candidates.length === 0) {
+      return { ...DEFAULT_SYSTEM_SETTINGS };
+    }
+
+    let best = candidates[0];
+    let bestTime = parseTimestampMs(best.updatedAt);
+    for (let i = 1; i < candidates.length; i++) {
+      const candidateTime = parseTimestampMs(candidates[i].updatedAt);
+      if (candidateTime > bestTime) {
+        best = candidates[i];
+        bestTime = candidateTime;
+      }
+    }
+
+    try {
+      localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(best));
+    } catch {}
+    return best;
   },
 
   async updateSystemSettings(settings: SystemSettings): Promise<SystemSettings> {
@@ -1565,16 +1580,50 @@ export const adminService = {
       method: 'PUT',
       body: cleanPayload
     });
+    const apiData = apiRes.ok ? apiRes.data : null;
+    const persistedToBackend = Boolean(apiData);
+
+    const nowMs = Date.now();
+    const prevLocal = (() => {
+      try {
+        const raw = localStorage.getItem(LOCAL_SETTINGS_KEY);
+        return raw ? (JSON.parse(raw) as Partial<SystemSettings>) : null;
+      } catch {
+        return null;
+      }
+    })();
+    const monotonicIso = new Date(
+      Math.max(nowMs, parseTimestampMs(prevLocal?.updatedAt) + 1)
+    ).toISOString();
 
     const next: SystemSettings = {
       ...cleanPayload,
-      ...(apiRes.ok && apiRes.data ? apiRes.data : {}),
-      maintenanceMode: apiRes.ok && apiRes.data ? Boolean(apiRes.data.maintenanceMode) : cleanPayload.maintenanceMode,
-      allowNewRegistrations: apiRes.ok && apiRes.data ? apiRes.data.allowNewRegistrations !== false : cleanPayload.allowNewRegistrations,
-      aiSenseiEnabled: apiRes.ok && apiRes.data ? apiRes.data.aiSenseiEnabled !== false : cleanPayload.aiSenseiEnabled,
-      updatedBy: (apiRes.ok && apiRes.data?.updatedBy) || getCurrentAdminName(),
-      updatedAt: (apiRes.ok && apiRes.data?.updatedAt) || new Date().toISOString()
+      ...(apiData ? apiData : {}),
+      maintenanceMode: apiData ? Boolean(apiData.maintenanceMode) : cleanPayload.maintenanceMode,
+      allowNewRegistrations: apiData ? apiData.allowNewRegistrations !== false : cleanPayload.allowNewRegistrations,
+      aiSenseiEnabled: apiData ? apiData.aiSenseiEnabled !== false : cleanPayload.aiSenseiEnabled,
+      updatedBy: apiData?.updatedBy || getCurrentAdminName(),
+      updatedAt: apiData?.updatedAt || monotonicIso
     };
+
+    let persistedToFirestore = false;
+    if (!isFirestoreDummy && !shouldSkipFirestore() && hasFirebaseAuthUser()) {
+      try {
+        await withFirestoreTimeout(setDoc(doc(db, 'system_config', 'settings'), next, { merge: true }), 10000);
+        persistedToFirestore = true;
+        await safeFirestoreWrite(() =>
+          setDoc(doc(db, 'system_config', 'ai_config'), { senseiEnabled: next.aiSenseiEnabled, updatedAt: next.updatedAt }, { merge: true })
+        ).catch(() => {});
+      } catch (fsErr) {
+        console.warn('[AdminService] Firestore write for system_config/settings failed:', fsErr);
+      }
+    }
+
+    if (!persistedToBackend && !persistedToFirestore && !isFirestoreDummy) {
+      throw new Error(
+        'Không thể lưu cài đặt lên máy chủ Backend hoặc Firestore (phiên quản trị đã hết hạn hoặc thiếu quyền Admin). Vui lòng đăng nhập lại bằng tài khoản Admin.'
+      );
+    }
 
     try {
       localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(next));
@@ -1585,18 +1634,7 @@ export const adminService = {
       }
     } catch {}
 
-    if (!isFirestoreDummy) {
-      try {
-        await safeFirestoreWrite(() => setDoc(doc(db, 'system_config', 'settings'), next, { merge: true }));
-        await safeFirestoreWrite(() =>
-          setDoc(doc(db, 'system_config', 'ai_config'), { senseiEnabled: next.aiSenseiEnabled, updatedAt: next.updatedAt }, { merge: true })
-        ).catch(() => {});
-      } catch (fsErr) {
-        console.warn('[AdminService] Firestore write for system_config/settings skipped:', fsErr);
-      }
-    }
-
-    if (!apiRes.ok) {
+    if (!persistedToBackend) {
       await this.recordActivityLog(
         'SYSTEM_SETTINGS_UPDATE',
         'SYSTEM',

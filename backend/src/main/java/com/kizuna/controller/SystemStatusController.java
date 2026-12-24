@@ -36,6 +36,7 @@ public class SystemStatusController {
         payload.put("maintenanceMessage", s.getMaintenanceMessage());
         payload.put("allowNewRegistrations", s.isAllowNewRegistrations());
         payload.put("aiSenseiEnabled", s.isAiSenseiEnabled());
+        payload.put("updatedAt", s.getUpdatedAt());
         payload.put("serverTime", Instant.now().toString());
         return ResponseEntity.ok(ApiResponse.success("System status fetched", payload));
     }
