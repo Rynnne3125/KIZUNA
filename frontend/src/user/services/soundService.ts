@@ -11,7 +11,7 @@
  *    - Lắng nghe và phát event kizuna_sound_started / kizuna_sound_stopped để UI cập nhật trạng thái icon/nút (ví dụ nút "Dừng nghe bài đọc").
  * 3. Hỗ trợ toggle phát / dừng:
  *    - Đang phát mà bấm lại sẽ lập tức dừng lại thay vì phát lại từ đầu.
- * 4. Fallback đa tầng (Google TTS HD -> Google APIs TTS -> Youdao Japanese -> SpeechSynthesis) với No-Referrer.
+ * 4. Ưu tiên proxy nội bộ /api/v1/tts/ja (VOICEVOX bản xứ nữ/nam -> ElevenLabs -> Google TTS, cache RAM/đĩa).
  */
 
 import { isNativeApp } from '../utils/platform';
@@ -58,6 +58,9 @@ class SoundService {
   private sessionId = 0;
   private isPlayingAudio = false;
   private currentSpokenText = '';
+  // Cooldown endpoints that recently failed/rate-limited so clicks fail over immediately
+  private endpointCooldownUntil = new Map<string, number>();
+  private proxyBlobCache = new Map<string, string>();
 
   constructor() {
     this.initVoices();
@@ -131,20 +134,21 @@ class SoundService {
   /**
    * Phát âm hoặc dừng câu tiếng Nhật (nếu đang phát chính câu đó thì dừng lại)
    */
-  public toggleSpeak(rawText: string, rate = 0.9): Promise<void> {
+  public toggleSpeak(rawText: string, rate = 0.9, speaker: 'female' | 'male' = 'female'): Promise<void> {
     if (this.isPlayingAudio && this.currentSpokenText === rawText.trim()) {
       this.stop();
       return Promise.resolve();
     }
-    return this.speakJapanese(rawText, rate);
+    return this.speakJapanese(rawText, rate, speaker);
   }
 
   /**
    * Phát âm câu / từ tiếng Nhật chuẩn xác, đảm bảo không trùng lặp âm thanh
    * @param rawText Đoạn văn bản tiếng Nhật cần đọc
    * @param rate Tốc độ đọc (mặc định 0.9 cho học viên dễ nghe)
+   * @param speaker Giọng đọc nam/nữ (mặc định 'female')
    */
-  public speakJapanese(rawText: string, rate = 0.9): Promise<void> {
+  public speakJapanese(rawText: string, rate = 0.9, speaker: 'female' | 'male' = 'female'): Promise<void> {
     return new Promise((resolve) => {
       // 1. Dừng ngay lập tức âm thanh cũ
       this.stop();
@@ -181,28 +185,121 @@ class SoundService {
         resolve();
       };
 
-      const isMobileDevice = isNativeApp() || (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
-
-      // Trên điện thoại (Android APK / iOS / Mobile) hoặc máy tính không có voice ja-JP offline:
-      // Ưu tiên Audio Stream không gửi Referer (Google TTS HD + Google APIs + Youdao ja)
-      if (isMobileDevice || !this.jaVoice) {
-        this.playAudioStream(cleanText, rate, handleDone, activeSession);
-        return;
-      }
-
-      // Trên máy tính có cài voice ja-JP: Ưu tiên phát bằng SpeechSynthesis, nếu lỗi tự fallback sang Audio Stream
-      this.speakWithSpeechSynthesis(cleanText, rate, (success) => {
+      // Ưu tiên proxy nội bộ /api/v1/tts/ja (VOICEVOX nữ/nam -> ElevenLabs -> Google TTS, cache RAM/đĩa)
+      this.playViaBackendProxy(cleanText, rate, speaker, (ok) => {
         if (this.sessionId !== activeSession) {
           resolve();
           return;
         }
-        if (!success) {
-          this.playAudioStream(cleanText, rate, handleDone, activeSession);
-        } else {
+        if (ok) {
           handleDone();
+          return;
         }
+        const isMobileDevice = isNativeApp() || (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+        if (isMobileDevice || !this.jaVoice) {
+          this.playAudioStream(cleanText, rate, handleDone, activeSession);
+          return;
+        }
+        this.speakWithSpeechSynthesis(cleanText, rate, (success) => {
+          if (this.sessionId !== activeSession) {
+            resolve();
+            return;
+          }
+          if (!success) {
+            this.playAudioStream(cleanText, rate, handleDone, activeSession);
+          } else {
+            handleDone();
+          }
+        }, activeSession);
       }, activeSession);
     });
+  }
+
+  private playViaBackendProxy(cleanText: string, rate: number, speaker: 'female' | 'male', onResult: (ok: boolean) => void, activeSession: number) {
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+      onResult(false);
+      return;
+    }
+    const apiBase = ((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+    const slice = cleanText.slice(0, 120);
+    const cacheKey = `${speaker}:${slice}`;
+    const cachedUrl = this.proxyBlobCache.get(cacheKey);
+    const playBlobUrl = (blobUrl: string) => {
+      if (this.sessionId !== activeSession) return;
+      try {
+        const audio = new Audio(blobUrl);
+        audio.playbackRate = Math.max(0.5, Math.min(1.8, rate));
+        if ('preservesPitch' in audio) {
+          (audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
+        }
+        this.currentAudio = audio;
+        let done = false;
+        const finish = (ok: boolean) => {
+          if (done || this.sessionId !== activeSession) return;
+          done = true;
+          this.currentAudio = null;
+          onResult(ok);
+        };
+        const fallbackMs = Math.max(12000, slice.length * 400);
+        let timer = setTimeout(() => finish(false), fallbackMs);
+        audio.onloadedmetadata = () => {
+          if (Number.isFinite(audio.duration) && audio.duration > 0) {
+            clearTimeout(timer);
+            const expectedMs = Math.ceil((audio.duration / audio.playbackRate) * 1000) + 4000;
+            timer = setTimeout(() => finish(false), Math.max(8000, expectedMs));
+          }
+        };
+        audio.onended = () => { clearTimeout(timer); finish(true); };
+        audio.onerror = () => { clearTimeout(timer); finish(false); };
+        const p = audio.play();
+        if (p !== undefined) p.catch(() => { clearTimeout(timer); finish(false); });
+      } catch {
+        onResult(false);
+      }
+    };
+
+    if (cachedUrl) {
+      playBlobUrl(cachedUrl);
+      return;
+    }
+
+    let jwt = '';
+    try {
+      jwt = localStorage.getItem('kizuna_backend_jwt') || '';
+    } catch {}
+    if (!jwt) {
+      onResult(false);
+      return;
+    }
+
+    fetch(`${apiBase}/api/v1/tts/ja?text=${encodeURIComponent(slice)}&speaker=${speaker}`, {
+      headers: { Authorization: `Bearer ${jwt}` },
+      signal: AbortSignal.timeout(15000)
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        if (!blob || blob.size < 200) return null;
+        const objectUrl = URL.createObjectURL(blob);
+        if (this.proxyBlobCache.size > 120) {
+          const oldestKey = this.proxyBlobCache.keys().next().value;
+          if (oldestKey) {
+            const oldUrl = this.proxyBlobCache.get(oldestKey);
+            if (oldUrl) URL.revokeObjectURL(oldUrl);
+            this.proxyBlobCache.delete(oldestKey);
+          }
+        }
+        this.proxyBlobCache.set(cacheKey, objectUrl);
+        return objectUrl;
+      })
+      .then((blobUrl) => {
+        if (this.sessionId !== activeSession) return;
+        if (!blobUrl) onResult(false);
+        else playBlobUrl(blobUrl);
+      })
+      .catch(() => {
+        if (this.sessionId === activeSession) onResult(false);
+      });
   }
 
   /**
@@ -219,14 +316,19 @@ class SoundService {
     }
 
     const encoded = encodeURIComponent(safeSlice);
-    const sources: string[] = [
-      `https://translate.google.com/translate_tts?ie=UTF-8&client=gtx&tl=ja&q=${encoded}`,
-      `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=ja&q=${encoded}`,
+    const allSources: Array<{ key: string; url: string }> = [
+      { key: 'gtts_web', url: `https://translate.google.com/translate_tts?ie=UTF-8&client=gtx&tl=ja&q=${encoded}` },
+      { key: 'gtts_api', url: `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=ja&q=${encoded}` }
     ];
 
     if (safeSlice.length <= 15) {
-      sources.push(`https://dict.youdao.com/dictvoice?audio=${encoded}&le=ja`);
+      allSources.push({ key: 'youdao', url: `https://dict.youdao.com/dictvoice?audio=${encoded}&le=ja` });
     }
+
+    const now = Date.now();
+    const sources = allSources.filter(s => (this.endpointCooldownUntil.get(s.key) ?? 0) <= now);
+    const activeSources = sources.length > 0 ? sources : allSources;
+    const safeRate = Math.max(0.5, Math.min(1.8, rate));
 
     let sourceIndex = 0;
 
@@ -236,23 +338,35 @@ class SoundService {
         return;
       }
 
-      if (sourceIndex >= sources.length) {
+      if (sourceIndex >= activeSources.length) {
         // Cả các luồng audio đều không tải được, thử cứu cánh cuối cùng bằng SpeechSynthesis
-        this.speakWithSpeechSynthesis(cleanText, rate, () => onDone(), activeSession);
+        this.speakWithSpeechSynthesis(cleanText, safeRate, () => onDone(), activeSession);
         return;
       }
 
-      const url = sources[sourceIndex++];
+      const target = activeSources[sourceIndex++];
+      let loadTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearLoadTimer = () => {
+        if (loadTimer) {
+          clearTimeout(loadTimer);
+          loadTimer = null;
+        }
+      };
+
       try {
         const audio = document.createElement('audio');
         audio.setAttribute('referrerpolicy', 'no-referrer');
         audio.preload = 'auto';
-        audio.src = url;
-        audio.playbackRate = rate;
+        audio.src = target.url;
+        audio.playbackRate = safeRate;
+        if ('preservesPitch' in audio) {
+          (audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
+        }
         this.currentAudio = audio;
 
         let isEnded = false;
         const cleanupAndFinish = () => {
+          clearLoadTimer();
           if (this.sessionId !== activeSession) return;
           if (!isEnded) {
             isEnded = true;
@@ -261,24 +375,30 @@ class SoundService {
           }
         };
 
-        audio.onended = cleanupAndFinish;
-
-        audio.onerror = () => {
+        const failAndTryNext = () => {
+          clearLoadTimer();
           if (this.sessionId !== activeSession) return;
+          this.endpointCooldownUntil.set(target.key, Date.now() + 60_000);
+          audio.onended = null;
+          audio.onerror = null;
+          audio.pause();
           this.currentAudio = null;
           tryNext();
         };
 
+        loadTimer = setTimeout(failAndTryNext, 4000);
+        audio.onplaying = clearLoadTimer;
+        audio.onended = cleanupAndFinish;
+        audio.onerror = failAndTryNext;
+
         const playPromise = audio.play();
         if (playPromise !== undefined) {
-          playPromise.catch(() => {
-            if (this.sessionId !== activeSession) return;
-            this.currentAudio = null;
-            tryNext();
-          });
+          playPromise.catch(failAndTryNext);
         }
       } catch {
+        clearLoadTimer();
         if (this.sessionId !== activeSession) return;
+        this.endpointCooldownUntil.set(target.key, Date.now() + 60_000);
         this.currentAudio = null;
         tryNext();
       }
@@ -308,7 +428,16 @@ class SoundService {
       }
 
       let finished = false;
+      const watchdog = setTimeout(() => {
+        if (this.sessionId !== activeSession) return;
+        if (!finished) {
+          finished = true;
+          try { window.speechSynthesis.cancel(); } catch {}
+          onDone(false);
+        }
+      }, 3500);
       utterance.onend = () => {
+        clearTimeout(watchdog);
         if (this.sessionId !== activeSession) return;
         if (!finished) {
           finished = true;
@@ -316,6 +445,7 @@ class SoundService {
         }
       };
       utterance.onerror = () => {
+        clearTimeout(watchdog);
         if (this.sessionId !== activeSession) return;
         if (!finished) {
           finished = true;

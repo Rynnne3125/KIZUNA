@@ -7,6 +7,7 @@ import com.kizuna.model.UserSrsItem;
 import com.kizuna.repository.LeaderboardRepository;
 import com.kizuna.repository.UserRepository;
 import com.kizuna.repository.UserSrsRepository;
+import com.kizuna.service.Fsrs5Scheduler;
 import com.kizuna.service.SpacedRepetitionService;
 import org.springframework.stereotype.Service;
 
@@ -38,6 +39,34 @@ public class SpacedRepetitionServiceImpl implements SpacedRepetitionService {
                 .orElse(new UserSrsItem(userId, "VOCABULARY", itemId));
 
         int q = request.getQuality(); // 0 to 5
+        long nowMs = System.currentTimeMillis();
+        String requestedAlgo = request.getAlgorithm() != null ? request.getAlgorithm().trim().toUpperCase() : Fsrs5Scheduler.ALGORITHM_FSRS5;
+
+        if (Fsrs5Scheduler.ALGORITHM_SM2.equals(requestedAlgo)) {
+            applySm2Review(item, q, nowMs);
+        } else {
+            Fsrs5Scheduler.applyReview(item, q, nowMs);
+        }
+
+        userSrsRepository.save(item);
+
+        // Award +5 Active Points for review session
+        User user = userRepository.findById(userId).orElse(null);
+        if (user != null) {
+            user.setActivePoints(user.getActivePoints() + 5);
+            userRepository.save(user);
+
+            LeaderboardEntry entry = leaderboardRepository.findByUserId(user.getId())
+                    .orElse(new LeaderboardEntry(user.getId(), user.getFullName() != null ? user.getFullName() : user.getUsername(), user.getAvatarUrl(), user.getActivePoints(), user.getCurrentStreak()));
+            entry.setActivePoints(user.getActivePoints());
+            leaderboardRepository.save(entry);
+        }
+
+        return item;
+    }
+
+    private void applySm2Review(UserSrsItem item, int q, long nowMs) {
+        item.setAlgorithm(Fsrs5Scheduler.ALGORITHM_SM2);
         double ef = item.getEaseFactor();
         double newEf = ef + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02));
         if (newEf < 1.3) newEf = 1.3;
@@ -64,24 +93,9 @@ public class SpacedRepetitionServiceImpl implements SpacedRepetitionService {
 
         item.setRepetitionLevel(rep);
         item.setIntervalDays(interval);
-        item.setNextReviewDate(System.currentTimeMillis() + (long) interval * 86400000L);
+        item.setLastReviewAt(nowMs);
+        item.setNextReviewDate(nowMs + (long) interval * 86400000L);
         item.setLastReviewQuality(q);
-
-        userSrsRepository.save(item);
-
-        // Award +5 Active Points for review session
-        User user = userRepository.findById(userId).orElse(null);
-        if (user != null) {
-            user.setActivePoints(user.getActivePoints() + 5);
-            userRepository.save(user);
-
-            LeaderboardEntry entry = leaderboardRepository.findByUserId(user.getId())
-                    .orElse(new LeaderboardEntry(user.getId(), user.getFullName() != null ? user.getFullName() : user.getUsername(), user.getAvatarUrl(), user.getActivePoints(), user.getCurrentStreak()));
-            entry.setActivePoints(user.getActivePoints());
-            leaderboardRepository.save(entry);
-        }
-
-        return item;
     }
 
     @Override

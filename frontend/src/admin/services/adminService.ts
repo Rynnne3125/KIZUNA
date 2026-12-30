@@ -1124,7 +1124,8 @@ export const adminService = {
     audit: AiEvaluationAudit,
     decision: 'APPROVE' | 'REJECT',
     bonusPoints = 25,
-    adminNote = ''
+    adminNote = '',
+    errorCategory?: string
   ): Promise<AiEvaluationAudit | null> {
     const normalizedStatus = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
     const nowIso = new Date().toISOString();
@@ -1136,6 +1137,7 @@ export const adminService = {
         ...audit,
         status: normalizedStatus,
         adminNote,
+        errorCategory: errorCategory || audit.errorCategory || (decision === 'APPROVE' ? 'FALSE_POSITIVE' : 'OTHER'),
         resolvedBy: adminName,
         bonusPointsAwarded: decision === 'APPROVE' ? bonusPoints : 0,
         reviewedAt: nowIso
@@ -1166,7 +1168,13 @@ export const adminService = {
       `/api/v1/admin/ai/audit-queue/${encodeURIComponent(audit.id)}/resolve`,
       {
         method: 'POST',
-        body: { decision, bonusPoints: decision === 'APPROVE' ? bonusPoints : 0, adminNote }
+        body: {
+          decision,
+          bonusPoints: decision === 'APPROVE' ? bonusPoints : 0,
+          adminNote,
+          ...(errorCategory ? { errorCategory } : {}),
+          ...(audit.modelVersion ? { modelVersion: audit.modelVersion } : {})
+        }
       }
     );
 
@@ -1229,6 +1237,29 @@ export const adminService = {
           bonusPointsAwarded: decision === 'APPROVE' ? bonusPoints : 0,
           reviewedAt: nowIso
         };
+  },
+
+  async exportResolvedAuditsJsonl(): Promise<{ ok: boolean; content?: string; count?: number; error?: string }> {
+    const jwt = authService.getBackendJwt();
+    if (!jwt) {
+      return { ok: false, error: 'Cần đăng nhập Admin có phiên Backend hợp lệ để xuất tập JSONL.' };
+    }
+    const baseUrl = adminApiClient.getBaseUrl();
+    try {
+      const res = await fetch(`${baseUrl}/api/v1/admin/ai/audit-queue/export-jsonl`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${jwt}` },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!res.ok) {
+        return { ok: false, error: `HTTP ${res.status}` };
+      }
+      const content = await res.text();
+      const count = Number(res.headers.get('X-Export-Count') || content.split('\n').filter(Boolean).length);
+      return { ok: true, content, count };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Không thể xuất file JSONL lúc này.' };
+    }
   },
 
   async reviewAiAudit(auditId: string, decision: 'APPROVED' | 'REJECTED'): Promise<boolean> {

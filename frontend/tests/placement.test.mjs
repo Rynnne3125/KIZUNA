@@ -55,6 +55,7 @@ const catalog = {
 
 Object.defineProperty(globalThis, 'navigator', { value: { get onLine() { return online; } } });
 globalThis.localStorage = { getItem: key => local.get(key) ?? null, setItem: (key, value) => local.set(key, value) };
+local.set('kizuna_backend_jwt', 'test.jwt.token');
 globalThis.sessionStorage = { removeItem() {} };
 globalThis.window = new EventTarget();
 const snapshot = (id, data) => ({ id, data: () => data });

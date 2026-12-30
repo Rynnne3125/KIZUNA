@@ -16,6 +16,19 @@ import { comparePlacementVersions, placementStorage } from './placementStorage';
 import { STAGES_CATALOG, MILESTONES_CATALOG } from '../data/roadmapCatalog';
 import { shouldSkipFirestore, handleFirestoreError } from '../utils/firestoreGuard';
 import { supplementalPlacementQuestions } from '../data/placementSupplementalQuestions';
+export {
+  computeCatState,
+  deriveItemParams,
+  estimateAbilityEap,
+  fisherInformation,
+  irtProbability,
+  mapThetaToJlptLevel,
+  selectNextAdaptiveQuestion,
+  shouldStopCat,
+  type CatResponse,
+  type CatState,
+  type IrtItemParams
+} from './placementCatEngine';
 
 export interface PlacementAssessmentResult {
   userId: string;

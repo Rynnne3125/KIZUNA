@@ -6,6 +6,7 @@ import { fetchPublicSystemStatus } from '../../../services/systemStatusService';
 import { DEFAULT_ROLEPLAY_DIALOGUES } from './questHelpers';
 import { RoleplayDialogue, SrsCardItem } from './questTypes';
 import { QuestRoleplaySenseiResult } from './QuestRoleplaySenseiResult';
+import { MultiTurnRoleplayPanel } from './MultiTurnRoleplayPanel';
 
 interface QuestRoleplayModeProps {
   milestone: Milestone;
@@ -39,6 +40,7 @@ export const QuestRoleplayMode: React.FC<QuestRoleplayModeProps> = ({
   }, [questData?.roleplayDialogues, milestone.roleplayDialogues]);
 
   const [dialogueIndex, setDialogueIndex] = useState(0);
+  const [practiceMode, setPracticeMode] = useState<'CLASSIC' | 'MULTITURN'>('CLASSIC');
   const [learnerInput, setLearnerInput] = useState('');
   const [dialoguePassed, setDialoguePassed] = useState(false);
   const [showSample, setShowSample] = useState(false);
@@ -106,7 +108,7 @@ export const QuestRoleplayMode: React.FC<QuestRoleplayModeProps> = ({
         .slice(0, 15);
 
       const result = await aiSenseiService.evaluateSentence({
-        provider: 'QWEN',
+        provider: 'AUTO',
         milestoneId: milestone.id,
         milestoneTitle: milestone.title,
         dialogueTitle: currentDialogue.title,
@@ -221,6 +223,30 @@ export const QuestRoleplayMode: React.FC<QuestRoleplayModeProps> = ({
             </b>
           </div>
         </div>
+        <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 gap-1 border border-slate-200 dark:border-slate-700">
+          <button
+            type="button"
+            onClick={() => setPracticeMode('CLASSIC')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+              practiceMode === 'CLASSIC'
+                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            1 lượt cổ điển
+          </button>
+          <button
+            type="button"
+            onClick={() => setPracticeMode('MULTITURN')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+              practiceMode === 'MULTITURN'
+                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Hội thoại đa lượt (Beta)
+          </button>
+        </div>
       </div>
 
       {roleplayFinished ? (
@@ -265,6 +291,25 @@ export const QuestRoleplayMode: React.FC<QuestRoleplayModeProps> = ({
             </button>
           </div>
         </div>
+      ) : practiceMode === 'MULTITURN' && currentDialogue ? (
+        <MultiTurnRoleplayPanel
+          milestone={milestone}
+          dialogue={currentDialogue}
+          whitelistVocab={(displayVocabList.length > 0 ? displayVocabList : vocabList)
+            .map(v => v.term || v.kanji || v.reading)
+            .filter((t): t is string => Boolean(t))
+            .slice(0, 40)}
+          whitelistGrammar={grammarList
+            .map(g => g.pattern || g.title)
+            .filter((p): p is string => Boolean(p))
+            .slice(0, 15)}
+          aiSenseiEnabled={aiSenseiEnabled}
+          onSpeakJapanese={onSpeakJapanese}
+          onCompleteSession={async () => {
+            setPassedDialogueIndices(prev => new Set(prev).add(dialogueIndex));
+            await onAutoSaveQuest();
+          }}
+        />
       ) : (
         currentDialogue && (
           <div>

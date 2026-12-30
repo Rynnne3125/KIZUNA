@@ -49,6 +49,13 @@ const PENDING_SHIELD_SYNC_KEY = (userId: string) => `kizuna_pending_shield_sync_
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const JAPANESE_CHAR_REGEX = /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]/;
+const ALLOWED_LATIN_TERMS = new Set([
+  'jlpt', 'n1', 'n2', 'n3', 'n4', 'n5',
+  'kanji', 'hiragana', 'katakana', 'romaji', 'furigana', 'okurigana', 'keigo', 'sensei',
+  'minna', 'nihongo', 'masu', 'nai', 'sns', 'qr', 'id', 'pdf', 'cd', 'tv', 'pc', 'wifi',
+  'tokyo', 'osaka', 'kyoto', 'hokkaido', 'nagoya', 'sakura', 'sushi', 'ramen', 'kimono',
+  'anime', 'manga', 'karaoke', 'ok'
+]);
 const DISALLOWED_ENGLISH_SET = new Set([
   'the', 'and', 'for', 'with', 'this', 'that', 'from', 'into', 'which', 'what',
   'when', 'where', 'who', 'why', 'how', 'is', 'are', 'was', 'were', 'be', 'been',
@@ -87,10 +94,11 @@ export function getDaysRemainingInWeek(date: Date = new Date()): number {
 
 export function containsDisallowedEnglish(text?: string): boolean {
   if (!text) return false;
-  const words = text.match(/\b[A-Za-zÀ-ỹ]{2,}\b/g);
+  const words = text.match(/(?<![\p{L}])[A-Za-zÀ-ỹ]{2,}(?![\p{L}])/gu);
   if (!words) return false;
   for (const w of words) {
     const lower = w.toLowerCase();
+    if (ALLOWED_LATIN_TERMS.has(lower)) continue;
     if (DISALLOWED_ENGLISH_SET.has(lower)) return true;
     if (/^[A-Za-z]{5,}$/.test(w) && /(tion|sion|ment|ness|able|ible|ious|eous|less)$/.test(lower)) {
       return true;

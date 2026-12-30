@@ -243,11 +243,35 @@ public class AdminRoadmapFeaturesIntegrationTest {
         evalReq.setRequiredKeywords(List.of("です"));
         evalReq.setWhitelistVocabulary(List.of("私", "学生"));
 
+        // Unauthenticated AI endpoints must reject with 401
         mockMvc.perform(post("/api/v1/ai/sensei/evaluate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(evalReq)))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/placement/assessment")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/ai/lesson-challenge")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/ai/exam/explain")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/ai/daily-quest/generate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/ai/sensei/evaluate")
+                        .header("Authorization", "Bearer " + userToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(evalReq)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.evaluatedScore", notNullValue()))
+                .andExpect(jsonPath("$.data.evaluationEngine", is("RULE_ENGINE_LOCAL")))
                 .andExpect(jsonPath("$.data.particleErrors", not(empty())));
 
         // 2. Learner submits real appeal for user "2"
@@ -263,6 +287,7 @@ public class AdminRoadmapFeaturesIntegrationTest {
         appealReq.setStudentReason("Trong giao tiếp tự nhiên người Nhật thường lược bỏ 私は ạ!");
 
         MvcResult appealRes = mockMvc.perform(post("/api/v1/ai/appeals")
+                        .header("Authorization", "Bearer " + userToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(appealReq)))
                 .andExpect(status().isCreated())

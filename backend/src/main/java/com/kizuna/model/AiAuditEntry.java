@@ -24,6 +24,8 @@ public class AiAuditEntry {
     private String adminNote;
     private String resolvedBy;
     private int bonusPointsAwarded = 0;
+    private String errorCategory; // PARTICLE_ERROR, CONJUGATION, FALSE_FRIEND, POLITENESS, FALSE_POSITIVE, OTHER
+    private String modelVersion;
     private String submittedAt;
     private Long createdAt;
     private Long resolvedAt;
@@ -137,6 +139,12 @@ public class AiAuditEntry {
 
     public int getBonusPointsAwarded() { return bonusPointsAwarded; }
     public void setBonusPointsAwarded(int bonusPointsAwarded) { this.bonusPointsAwarded = bonusPointsAwarded; }
+
+    public String getErrorCategory() { return errorCategory; }
+    public void setErrorCategory(String errorCategory) { this.errorCategory = errorCategory; }
+
+    public String getModelVersion() { return modelVersion; }
+    public void setModelVersion(String modelVersion) { this.modelVersion = modelVersion; }
 
     public String getSubmittedAt() {
         if (submittedAt != null && !submittedAt.isBlank()) return submittedAt;

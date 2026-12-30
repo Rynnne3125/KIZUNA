@@ -11,6 +11,9 @@ public class SrsReviewRequest {
     @Max(value = 5, message = "quality must be between 0 and 5")
     private Integer quality;
 
+    // Optional scheduling algorithm override: "FSRS5" (default) or "SM2"
+    private String algorithm;
+
     public SrsReviewRequest() {}
 
     public SrsReviewRequest(Integer quality) {
@@ -19,4 +22,7 @@ public class SrsReviewRequest {
 
     public Integer getQuality() { return quality; }
     public void setQuality(Integer quality) { this.quality = quality; }
+
+    public String getAlgorithm() { return algorithm; }
+    public void setAlgorithm(String algorithm) { this.algorithm = algorithm; }
 }

@@ -186,11 +186,17 @@ public class AuthAndSettingsRegressionTest {
                         .content(objectMapper.writeValueAsString(reg)))
                 .andExpect(status().isForbidden());
 
-        // Quest 4 AI Sensei evaluate & appeal must be blocked with 503
+        // Quest 4 AI Sensei evaluate & appeal require JWT (401 when unauthenticated) and respect 503 switch when authenticated
         AiSenseiEvaluateRequest evalReq = new AiSenseiEvaluateRequest();
         evalReq.setMilestoneId("ms_minna_b01");
         evalReq.setStudentInput("私は学生です。");
         mockMvc.perform(post("/api/v1/ai/sensei/evaluate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(evalReq)))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/ai/sensei/evaluate")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(evalReq)))
                 .andExpect(status().isServiceUnavailable());
@@ -200,6 +206,12 @@ public class AuthAndSettingsRegressionTest {
         appealReq.setStudentInput("私は学生です。");
         appealReq.setStudentReason("Xin xem lại");
         mockMvc.perform(post("/api/v1/ai/appeals")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(appealReq)))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/ai/appeals")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(appealReq)))
                 .andExpect(status().isServiceUnavailable());
@@ -426,7 +438,14 @@ public class AuthAndSettingsRegressionTest {
                 "allowOutOfLevelVocab", false,
                 "items", sampleItems
         );
+        // Unauthenticated call must fail with 401
         mockMvc.perform(post("/api/v1/ai/lesson-challenge")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(tooFew)))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/ai/lesson-challenge")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(tooFew)))
                 .andExpect(status().isBadRequest());
@@ -443,6 +462,7 @@ public class AuthAndSettingsRegressionTest {
                 "items", sampleItems
         );
         mockMvc.perform(post("/api/v1/ai/lesson-challenge")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(validReq)))
                 .andExpect(status().isOk())

@@ -28,6 +28,9 @@ public class AiAppealCreateRequest {
     @Size(max = 1000)
     private String studentReason;
 
+    @Size(max = 120)
+    private String modelVersion;
+
     public AiAppealCreateRequest() {}
 
     public String getUserId() { return userId; }
@@ -59,4 +62,7 @@ public class AiAppealCreateRequest {
 
     public String getStudentReason() { return studentReason; }
     public void setStudentReason(String studentReason) { this.studentReason = studentReason; }
+
+    public String getModelVersion() { return modelVersion; }
+    public void setModelVersion(String modelVersion) { this.modelVersion = modelVersion; }
 }

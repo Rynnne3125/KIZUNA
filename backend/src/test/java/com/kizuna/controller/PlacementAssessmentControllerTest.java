@@ -51,4 +51,15 @@ class PlacementAssessmentControllerTest {
         assertEquals(503, assertThrows(ResponseStatusException.class, () -> disabled.assess(request)).getStatusCode().value());
         assertEquals(429, assertThrows(ResponseStatusException.class, () -> zeroBudget.assess(request)).getStatusCode().value());
     }
+
+    @Test
+    void computesDeterministicBinaryGradesInJava() {
+        var answers = List.of(
+                new Answer(Level.N5, Category.grammar, "A", "A", "q1", "a", "a", ""),
+                new Answer(Level.N5, Category.grammar, "B", "C", "q2", "b", "c", ""),
+                new Answer(Level.N5, Category.kanji, "D", "D", "q3", "d", "d", "")
+        );
+        assertEquals("101", computeGrades(answers));
+        assertEquals("", computeGrades(null));
+    }
 }

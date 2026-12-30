@@ -20,6 +20,8 @@ class AiDailyQuestServiceTest {
         assertTrue(AiDailyQuestService.containsDisallowedEnglish("Đây là grammar explanation"));
         assertFalse(AiDailyQuestService.containsDisallowedEnglish("Phân biệt trợ từ 「に」 và 「で」 trong câu chuẩn JLPT N5."));
         assertFalse(AiDailyQuestService.containsDisallowedEnglish("「図書館で勉強する」 dùng 「で」 chỉ nơi diễn ra hành động."));
+        assertFalse(AiDailyQuestService.containsDisallowedEnglish("Phân biệt chữ kanji và furigana ở Tokyo, Osaka."));
+        assertTrue(AiDailyQuestService.containsDisallowedEnglish("This sentence has explanation inside."));
     }
 
     @Test

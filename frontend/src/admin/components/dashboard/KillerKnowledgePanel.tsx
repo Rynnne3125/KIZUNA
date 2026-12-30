@@ -4,8 +4,12 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@
 import { Badge } from '@/admin/components/ui/badge';
 import { Button } from '@/admin/components/ui/button';
 import { LearningAnalyticsData } from '../../types/adminTypes';
+import { DEMO_KILLER_KANJI, DEMO_KILLER_VOCABULARY } from '../../data/demoKillerPreview';
 import { ContentKind } from '../ContentEditorModal';
 import { BentoBox } from './BentoBox';
+
+const ALLOW_DEMO_PREVIEW =
+  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_ANALYTICS === 'true';
 
 export interface KillerKnowledgePanelProps {
   analytics: LearningAnalyticsData | null;
@@ -18,12 +22,19 @@ export const KillerKnowledgePanel: React.FC<KillerKnowledgePanelProps> = ({
 }) => {
   const [killerLevelFilter, setKillerLevelFilter] = useState<string>('ALL');
   const [killerTab, setKillerTab] = useState<'ALL' | 'VOCABULARY' | 'KANJI'>('ALL');
+  const [showDemoPreview, setShowDemoPreview] = useState<boolean>(false);
 
-  const filteredKillerVocab = (analytics?.killerVocabulary || []).filter(v =>
+  const hasRealData =
+    (analytics?.killerVocabulary?.length || 0) > 0 || (analytics?.killerKanji?.length || 0) > 0;
+  const usingDemoPreview = !hasRealData && ALLOW_DEMO_PREVIEW && showDemoPreview;
+  const sourceVocab = usingDemoPreview ? DEMO_KILLER_VOCABULARY : (analytics?.killerVocabulary || []);
+  const sourceKanji = usingDemoPreview ? DEMO_KILLER_KANJI : (analytics?.killerKanji || []);
+
+  const filteredKillerVocab = sourceVocab.filter(v =>
     killerLevelFilter === 'ALL' ? true : v.level.includes(killerLevelFilter)
   );
 
-  const filteredKillerKanji = (analytics?.killerKanji || []).filter(k =>
+  const filteredKillerKanji = sourceKanji.filter(k =>
     killerLevelFilter === 'ALL' ? true : k.level.includes(killerLevelFilter)
   );
 
@@ -37,12 +48,21 @@ export const KillerKnowledgePanel: React.FC<KillerKnowledgePanelProps> = ({
               Báo cáo Top Từ vựng & Kanji "Tử thần"
             </h2>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Các mục có tỷ lệ làm sai cao nhất từ dữ liệu SRS thực tế
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-2">
+            <span>
+              {usingDemoPreview
+                ? 'Dữ liệu minh họa phục vụ demo cục bộ (không ghi vào Firestore)'
+                : 'Các mục có tỷ lệ làm sai cao nhất từ dữ liệu SRS thực tế'}
+            </span>
+            {usingDemoPreview && (
+              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 text-[10px]">
+                Dữ liệu minh họa
+              </Badge>
+            )}
           </p>
         </div>
 
-        {((analytics?.killerVocabulary?.length || 0) > 0 || (analytics?.killerKanji?.length || 0) > 0) && (
+        {(hasRealData || usingDemoPreview) && (
           <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
             <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 w-full sm:w-auto justify-between sm:justify-start">
               <button
@@ -92,11 +112,22 @@ export const KillerKnowledgePanel: React.FC<KillerKnowledgePanelProps> = ({
               <option value="N2">JLPT N2</option>
               <option value="N1">JLPT N1</option>
             </select>
+            {usingDemoPreview && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowDemoPreview(false)}
+                className="text-xs h-9"
+              >
+                Ẩn dữ liệu minh họa
+              </Button>
+            )}
           </div>
         )}
       </div>
 
-      {(analytics?.killerVocabulary?.length || 0) === 0 && (analytics?.killerKanji?.length || 0) === 0 ? (
+      {!hasRealData && !usingDemoPreview ? (
         <div className="flex flex-col items-center justify-center py-8 sm:py-10 px-4 text-center bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700">
           <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-3">
             <CheckCircle className="w-5 h-5 sm:w-6 sm:h-6" />
@@ -107,6 +138,17 @@ export const KillerKnowledgePanel: React.FC<KillerKnowledgePanelProps> = ({
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md">
             Dữ liệu học tập SRS thực tế hiện chưa có bản ghi làm sai từ học viên. Khi học viên làm bài tập và gặp khó khăn, các từ vựng hoặc chữ Hán có tỷ lệ sai cao sẽ tự động hiển thị tại đây.
           </p>
+          {ALLOW_DEMO_PREVIEW && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowDemoPreview(true)}
+              className="mt-4 text-xs"
+            >
+              Xem dữ liệu minh họa (chỉ chế độ Demo)
+            </Button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 w-full min-w-0">

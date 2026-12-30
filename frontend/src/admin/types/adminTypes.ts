@@ -130,6 +130,8 @@ export interface AiEvaluationAudit {
   adminNote?: string;
   resolvedBy?: string;
   bonusPointsAwarded?: number;
+  errorCategory?: string;
+  modelVersion?: string;
   submittedAt?: string;
   reviewedAt?: string;
   createdAt?: number;

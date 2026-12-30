@@ -8,6 +8,8 @@ import { getLocalDateString } from '../services/authService';
 import { useSrsRound } from '../services/srsRoundHistory';
 import type { SrsRoundSummary } from '../services/srsRoundHistory';
 import { OfflineReviewPanel } from '../components/roadmap/OfflineReviewPanel';
+import { HomeLeaderboardSection } from './home/HomeLeaderboardSection';
+import { HomeDailyQuestModals } from './home/HomeDailyQuestModals';
 import { getRoadmapAccess, placementService } from '../services/placementService';
 import type { Milestone, Stage } from '../types/kizuna';
 import {
@@ -825,506 +827,53 @@ export const HomePage: React.FC<HomePageProps> = ({ user, isOffline = false, onO
         </div>
       </div>
 
-      {/* =========================================================================
-          3. BẢNG XẾP HẠNG HỌC VIÊN TÍCH CỰC (順位表 - PODIUM NHẬT BẢN 壱 弐 参)
-          ========================================================================= */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-7 border border-emerald-100 dark:border-slate-800 shadow-md shadow-emerald-950/5 space-y-5 transition-colors">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-              <span className="hanko-seal px-2 py-0.2 text-[11px]">
-                誉
-              </span>
-              <span className="bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800 px-3 py-0.5 rounded-full text-xs font-bold font-jp-sans flex items-center gap-1.5">
-                <Trophy className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>
-                  {leaderboardMode === 'weekly'
-                    ? `BXH TUẦN ${currentWeekKey} • CÒN ${daysRemainingInWeek} NGÀY`
-                    : '順位表 • BẢNG XẾP HẠNG TÍCH LŨY (XP)'}
-                </span>
-              </span>
-            </div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                Bảng Xếp Hạng
-              </h2>
-              <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700">
-                <button
-                  type="button"
-                  onClick={() => setLeaderboardMode('weekly')}
-                  className={`px-3 py-1 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
-                    leaderboardMode === 'weekly'
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-emerald-700'
-                  }`}
-                >
-                  Tuần này
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLeaderboardMode('all_time')}
-                  className={`px-3 py-1 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
-                    leaderboardMode === 'all_time'
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600'
-                  }`}
-                >
-                  Tích lũy XP
-                </button>
-              </div>
-            </div>
+      {/* Quick Entry to Smart Practice Corner */}
+      <button
+        type="button"
+        onClick={() => onNavigate('lab')}
+        className="w-full text-left rounded-2xl bg-gradient-to-r from-rose-50 via-white to-teal-50 dark:from-rose-950/30 dark:via-slate-900 dark:to-teal-950/30 border border-rose-200/80 dark:border-slate-700 hover:border-rose-400 p-4 sm:p-5 flex items-center justify-between gap-4 cursor-pointer transition-all shadow-2xs"
+      >
+        <div className="space-y-1">
+          <div className="text-xs font-black uppercase tracking-wider text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5" /> Góc Luyện Tập Thông Minh
           </div>
-
-          {user && (
-            <div className="bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800 px-4 py-2 rounded-2xl flex items-center gap-3 self-start sm:self-auto">
-              <div className="text-right">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
-                  {leaderboardMode === 'weekly' ? `Tuần này: ${userWeeklyXp.toLocaleString()} XP` : 'Thứ hạng tích lũy'}
-                </div>
-                <div className="text-sm font-black text-emerald-800 dark:text-emerald-300 font-jp-sans">
-                  {userPosition ? `#${userPosition} / ${leaderboard.length} học viên` : 'Chưa xếp hạng'}
-                </div>
-              </div>
-              <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center font-black text-sm shadow-sm font-jp-serif">
-                {userPosition ? `${userPosition}位` : '—'}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Thanh trạng thái thăng hạng của user */}
-        {user && (
-          <div className="bg-gradient-to-r from-emerald-50/90 via-teal-50/60 to-emerald-50/90 dark:from-emerald-950/40 dark:via-teal-950/30 dark:to-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-3">
-              <span className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 shadow-2xs border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-900 dark:text-emerald-300 font-jp-serif font-black text-lg">
-                {currentRankMeta.kanji}
-              </span>
-              <div>
-                <div className="font-extrabold text-slate-900 dark:text-white text-sm flex items-center gap-2">
-                  <span>Bậc hiện tại: {currentRank.name}</span>
-                  <span className="text-emerald-800 dark:text-emerald-300 font-bold bg-white dark:bg-slate-900 px-2.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800 text-xs flex items-center gap-1">
-                    <Zap className="w-3 h-3 text-amber-500 fill-amber-500" />
-                    <span>{userTotalXp.toLocaleString()} XP</span>
-                  </span>
-                </div>
-                <div className="text-slate-600 dark:text-slate-400 mt-0.5">
-                  {currentRank.description}
-                </div>
-              </div>
-            </div>
-
-            <div className="text-right shrink-0">
-              {nextRankInfo.nextTier ? (
-                <div className="bg-white/95 dark:bg-slate-900/95 border border-amber-200 dark:border-amber-800/60 px-3.5 py-1.5 rounded-xl text-center shadow-2xs">
-                  <div className="text-[11px] text-amber-950 dark:text-amber-300 font-bold">
-                    Cần thêm <span className="text-amber-700 dark:text-amber-400 font-extrabold">{nextRankInfo.pointsNeeded.toLocaleString()}</span> XP
-                  </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center justify-center gap-1 font-jp-sans">
-                    <span>để thăng hạng:</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">{nextRankInfo.nextTier.name}</span>
-                    {nextRankMeta && (
-                      <span className="w-3.5 h-3.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-300 text-[9px] font-jp-serif font-bold inline-flex items-center justify-center">
-                        {nextRankMeta.kanji}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="bg-emerald-100/90 dark:bg-emerald-950/60 text-emerald-950 dark:text-emerald-200 font-bold px-3.5 py-1.5 rounded-xl text-center border border-emerald-200 dark:border-emerald-800">
-                  <span className="font-jp-serif font-extrabold mr-1">極</span> Bậc tối cao
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* TOP 3 PODIUM VINH DANH PHONG CÁCH NHẬT BẢN:
-            - Loại bỏ emoji vương miện lắc lư animate-bounce 👑
-            - Loại bỏ emoji huy chương 🥈 🥉
-            - Sử dụng ấn triện Hán tự truyền thống 壱 (Top 1), 弐 (Top 2), 参 (Top 3) */}
-        {leaderboard.length >= 3 && (
-          <div className="grid grid-cols-3 gap-2 sm:gap-4 pt-4 pb-2 max-w-2xl mx-auto items-end">
-            
-            {/* Top 2 - Á Quân (弐 - Dai-ni) */}
-            <div className="bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 sm:p-4 text-center flex flex-col items-center">
-              <div className="w-8 h-8 rounded-full bg-slate-200/80 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-jp-serif font-black text-sm flex items-center justify-center mb-1.5 shadow-2xs">
-                弐
-              </div>
-              <img
-                src={leaderboard[1].avatarUrl}
-                alt={leaderboard[1].fullName}
-                className="w-12 h-12 rounded-2xl object-cover bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-700 shadow-xs mb-1.5"
-              />
-              <div className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate w-full">{leaderboard[1].fullName}</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 justify-center mt-0.5">
-                <span className="w-3.5 h-3.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-300 text-[9px] font-jp-serif font-bold inline-flex items-center justify-center">
-                  {getRankMeta(leaderboard[1].rankTier.id).kanji}
-                </span>
-                <span className="truncate">{leaderboard[1].rankTier.name}</span>
-              </div>
-              <div className="mt-2 text-xs font-black text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 flex items-center gap-1">
-                <Zap className="w-3 h-3 text-amber-500 fill-amber-500" />
-                <span>
-                  {leaderboardMode === 'weekly'
-                    ? `${leaderboard[1].weeklyXp.toLocaleString()} XP`
-                    : `${leaderboard[1].totalXp.toLocaleString()} XP`}
-                </span>
-              </div>
-            </div>
-
-            {/* Top 1 - Quán Quân (壱 - Dai-ichi) - Dát vàng Yamabuki Nhật Bản, BỎ BOUNCE */}
-            <div className="bg-gradient-to-b from-amber-50/90 to-yellow-50/40 dark:from-amber-950/40 dark:to-yellow-950/20 border-2 border-amber-300 dark:border-amber-600/60 rounded-3xl p-4 sm:p-5 text-center flex flex-col items-center shadow-md shadow-amber-500/10 -translate-y-2">
-              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-300 to-yellow-400 text-amber-950 font-jp-serif font-black text-base flex items-center justify-center mb-1.5 shadow-xs border border-amber-400">
-                壱
-              </div>
-              <div className="relative mb-1.5">
-                <img
-                  src={leaderboard[0].avatarUrl}
-                  alt={leaderboard[0].fullName}
-                  className="w-16 h-16 rounded-2xl object-cover bg-white dark:bg-slate-800 border-2 border-amber-400 shadow-sm"
-                />
-                <div className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-amber-400 text-amber-950 flex items-center justify-center shadow-xs">
-                  <Crown className="w-3.5 h-3.5 fill-amber-950" />
-                </div>
-              </div>
-              <div className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white truncate w-full">{leaderboard[0].fullName}</div>
-              <div className="text-xs text-amber-800 dark:text-amber-400 font-bold flex items-center gap-1 justify-center mt-0.5">
-                <span className="w-3.5 h-3.5 rounded-full bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-300 text-[9px] font-jp-serif font-bold inline-flex items-center justify-center">
-                  {getRankMeta(leaderboard[0].rankTier.id).kanji}
-                </span>
-                <span className="truncate">{leaderboard[0].rankTier.name}</span>
-              </div>
-              <div className="mt-2 text-xs sm:text-sm font-black text-amber-950 bg-amber-300/90 px-3 py-0.5 rounded-full shadow-xs flex items-center gap-1 border border-amber-400/60">
-                <Zap className="w-3.5 h-3.5 text-amber-900 fill-amber-900" />
-                <span>
-                  {leaderboardMode === 'weekly'
-                    ? `${leaderboard[0].weeklyXp.toLocaleString()} XP`
-                    : `${leaderboard[0].totalXp.toLocaleString()} XP`}
-                </span>
-              </div>
-            </div>
-
-            {/* Top 3 - Quý Quân (参 - Dai-san) */}
-            <div className="bg-amber-50/30 dark:bg-slate-900/40 border border-amber-200/70 dark:border-amber-900/40 rounded-2xl p-3 sm:p-4 text-center flex flex-col items-center">
-              <div className="w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-300 font-jp-serif font-black text-sm flex items-center justify-center mb-1.5 shadow-2xs">
-                参
-              </div>
-              <img
-                src={leaderboard[2].avatarUrl}
-                alt={leaderboard[2].fullName}
-                className="w-12 h-12 rounded-2xl object-cover bg-white dark:bg-slate-800 border-2 border-amber-300/80 dark:border-amber-800 shadow-xs mb-1.5"
-              />
-              <div className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate w-full">{leaderboard[2].fullName}</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 justify-center mt-0.5">
-                <span className="w-3.5 h-3.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300 text-[9px] font-jp-serif font-bold inline-flex items-center justify-center">
-                  {getRankMeta(leaderboard[2].rankTier.id).kanji}
-                </span>
-                <span className="truncate">{leaderboard[2].rankTier.name}</span>
-              </div>
-              <div className="mt-2 text-xs font-black text-amber-900 dark:text-amber-400 bg-white dark:bg-slate-800 px-2.5 py-0.5 rounded-full border border-amber-200 dark:border-amber-800 flex items-center gap-1">
-                <Zap className="w-3 h-3 text-amber-500 fill-amber-500" />
-                <span>
-                  {leaderboardMode === 'weekly'
-                    ? `${leaderboard[2].weeklyXp.toLocaleString()} XP`
-                    : `${leaderboard[2].totalXp.toLocaleString()} XP`}
-                </span>
-              </div>
-            </div>
-
-          </div>
-        )}
-
-        {/* DANH SÁCH HỌC VIÊN XẾP HẠNG (THAY THẾ EMOJI BẰNG THẺ THỨ HẠNG NHẬT BẢN) */}
-        <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-100 dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-slate-900/90">
-          {loadingLeaderboard ? (
-            <div className="p-8 text-center text-slate-400 dark:text-slate-500 text-sm">
-              Đang tải bảng xếp hạng từ Firestore...
-            </div>
-          ) : leaderboard.length === 0 ? (
-            <div className="p-8 text-center text-slate-400 dark:text-slate-500 text-sm">
-              Chưa có học viên nào tham gia bảng xếp hạng.
-            </div>
-          ) : (
-            leaderboard.slice(0, 10).map((item) => {
-              const isCurrentUser = user && (item.id === user.id || item.email.toLowerCase() === user.email.toLowerCase());
-              const rankMeta = getRankMeta(item.rankTier.id);
-
-              return (
-                <div 
-                  key={item.id}
-                  className={`flex items-center justify-between p-3 sm:p-4 transition-colors ${
-                    isCurrentUser 
-                      ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-l-4 border-l-emerald-600' 
-                      : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/50'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-                    {/* Thẻ thứ hạng chuẩn phong cách Nhật (1位, 2位, 3位...) */}
-                    <div className="w-9 text-center font-jp-serif font-black text-sm shrink-0">
-                      {item.position === 1 ? (
-                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-400 text-amber-950 text-xs font-bold shadow-2xs">
-                          壱
-                        </span>
-                      ) : item.position === 2 ? (
-                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-300 text-xs font-bold shadow-2xs">
-                          弐
-                        </span>
-                      ) : item.position === 3 ? (
-                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 text-xs font-bold shadow-2xs">
-                          参
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 dark:text-slate-500 font-mono text-xs">
-                          {item.position}位
-                        </span>
-                      )}
-                    </div>
-
-                    <img 
-                      src={item.avatarUrl} 
-                      alt={item.fullName} 
-                      className="w-10 h-10 rounded-xl object-cover bg-emerald-50 dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800 shrink-0" 
-                    />
-                    <div className="min-w-0">
-                      <div className="font-bold text-slate-900 dark:text-white text-sm truncate flex items-center gap-2">
-                        <span>{item.fullName}</span>
-                        {isCurrentUser && (
-                          <span className="text-[10px] bg-emerald-700 text-white font-extrabold px-1.5 py-0.2 rounded-md">
-                            Bạn
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800 px-2 py-0.2 rounded-full">
-                          <span className="font-jp-serif font-bold text-[10px]">{rankMeta.kanji}</span>
-                          <span>{item.rankTier.name}</span>
-                        </span>
-                        <span>•</span>
-                        <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400">
-                          <Flame className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                          <span>{item.currentStreak} ngày</span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="text-right shrink-0">
-                    <div className="font-black text-emerald-800 dark:text-emerald-400 text-sm sm:text-base flex items-center justify-end gap-1 font-mono">
-                      <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                      <span>
-                        {leaderboardMode === 'weekly'
-                          ? item.weeklyXp.toLocaleString()
-                          : item.totalXp.toLocaleString()}
-                      </span>
-                      <span className="text-xs font-normal text-slate-400">
-                        {leaderboardMode === 'weekly' ? 'XP tuần' : 'XP'}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">
-                      {leaderboardMode === 'weekly'
-                        ? `Tổng ${item.totalXp.toLocaleString()} XP`
-                        : `Tuần này: ${item.weeklyXp.toLocaleString()} XP`}
-                    </div>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      {/* =========================================================================
-          4. MODAL LÀM NHIỆM VỤ NGÀY (DAILY QUEST CHALLENGE RUNNER)
-          ========================================================================= */}
-      {activeDailyQuest && (
-        <div className="fixed inset-0 z-[110] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 border border-emerald-100 dark:border-slate-800 rounded-3xl max-w-xl w-full p-6 shadow-2xl space-y-5 my-auto">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2 mb-1 flex-wrap">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                    {activeDailyQuest.categoryLabel}
-                  </span>
-                  <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                    +{activeDailyQuest.pointsReward} pts • +{activeDailyQuest.xpReward} XP
-                  </span>
-                </div>
-                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                  {activeDailyQuest.title}
-                </h3>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setActiveDailyQuest(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {activeDailyQuest.passage && (
-              <div className="p-4 rounded-2xl bg-amber-50/60 dark:bg-slate-800/80 border border-amber-200/70 dark:border-slate-700 text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap font-jp-serif">
-                {activeDailyQuest.passage}
-              </div>
-            )}
-
-            <div
-              className="text-base font-bold text-slate-900 dark:text-white leading-relaxed whitespace-pre-wrap"
-              dangerouslySetInnerHTML={{ __html: activeDailyQuest.question }}
-            />
-
-            <div className="space-y-2.5">
-              {activeDailyQuest.options.map((opt, idx) => {
-                const isSelected = selectedOptionIdx === idx;
-                const btnClass = isSelected
-                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-600 text-emerald-900 dark:text-emerald-200 font-bold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-emerald-400';
-
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    disabled={questSubmitting}
-                    onClick={() => setSelectedOptionIdx(idx)}
-                    className={`w-full text-left px-4 py-3 rounded-2xl border-2 text-sm flex items-center gap-3 transition-all cursor-pointer disabled:opacity-70 ${btnClass}`}
-                  >
-                    <span className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-extrabold flex items-center justify-center shrink-0">
-                      {String.fromCharCode(65 + idx)}
-                    </span>
-                    <span className="flex-1">{opt}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setActiveDailyQuest(null)}
-                disabled={questSubmitting}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={selectedOptionIdx === null || questSubmitting}
-                onClick={handleSubmitDailyQuestAnswer}
-                className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer shadow-xs"
-              >
-                {questSubmitting ? 'Đang chấm...' : 'Hoàn thành & Xem kết quả'}
-              </button>
-            </div>
+          <div className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white font-jp-serif">
+            Luyện nhấn giọng • Sơ đồ Kanji • Phát hiện lỗi sai • Từ dễ nhầm Hán–Việt • Đọc chữ Nhật thực tế
           </div>
         </div>
-      )}
+        <span className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-extrabold shrink-0">
+          Vào luyện
+        </span>
+      </button>
 
-      {/* =========================================================================
-          5. MODAL KẾT QUẢ THỬ THÁCH NGÀY (HIỂN THỊ KẾT QUẢ & CỘNG THƯỞNG TRỰC TIẾP)
-          ========================================================================= */}
-      {questResultModal && (
-        <div className="fixed inset-0 z-[120] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="animate-daily-quest-in bg-white dark:bg-slate-900 border border-emerald-100 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 my-auto">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
-                  questResultModal.isCorrect
-                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
-                    : 'bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
-                }`}>
-                  {questResultModal.isCorrect ? (
-                    <CheckCircle2 className="w-7 h-7" />
-                  ) : (
-                    <AlertCircle className="w-7 h-7" />
-                  )}
-                </div>
-                <div>
-                  <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
-                    questResultModal.isCorrect
-                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                      : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                  }`}>
-                    {questResultModal.quest.categoryLabel}
-                  </span>
-                  <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mt-1">
-                    {questResultModal.isCorrect ? 'Chính xác! Đã cộng điểm thưởng' : 'Chưa chính xác'}
-                  </h3>
-                </div>
-              </div>
+      <HomeLeaderboardSection
+        user={user}
+        leaderboard={leaderboard}
+        leaderboardMode={leaderboardMode}
+        loadingLeaderboard={loadingLeaderboard}
+        currentWeekKey={currentWeekKey}
+        daysRemainingInWeek={daysRemainingInWeek}
+        userWeeklyXp={userWeeklyXp}
+        userTotalXp={userTotalXp}
+        userPosition={userPosition}
+        currentRank={currentRank}
+        currentRankMeta={currentRankMeta}
+        nextRankInfo={nextRankInfo}
+        nextRankMeta={nextRankMeta}
+        getRankMeta={getRankMeta}
+        onChangeMode={setLeaderboardMode}
+      />
 
-              <button
-                type="button"
-                onClick={() => setQuestResultModal(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {questResultModal.isCorrect ? (
-              <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="p-3.5 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-center">
-                    <div className="flex items-center justify-center gap-1.5 text-xl font-black text-emerald-700 dark:text-emerald-300">
-                      <Zap className="w-5 h-5 fill-emerald-500 text-emerald-500" />
-                      <span>+{questResultModal.pointsAwarded}</span>
-                    </div>
-                    <div className="text-[11px] font-bold text-emerald-800/80 dark:text-emerald-300/80 mt-0.5">
-                      Điểm Năng Động
-                    </div>
-                  </div>
-                  <div className="p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-center">
-                    <div className="flex items-center justify-center gap-1.5 text-xl font-black text-indigo-700 dark:text-indigo-300">
-                      <Award className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                      <span>+{questResultModal.xpAwarded}</span>
-                    </div>
-                    <div className="text-[11px] font-bold text-indigo-800/80 dark:text-indigo-300/80 mt-0.5">
-                      Kinh Nghiệm XP
-                    </div>
-                  </div>
-                </div>
-
-                {questResultModal.bonusJustAwarded && (
-                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-extrabold flex items-center gap-2">
-                    <Gift className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span>Hoàn thành 3/3 thử thách hôm nay! Đã cộng luôn Rương thưởng (+{DAILY_BONUS_POINTS} pts & +{DAILY_BONUS_XP} XP).</span>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-900 dark:text-rose-200 space-y-1">
-                <div className="font-extrabold">
-                  Bạn chọn: {String.fromCharCode(65 + questResultModal.selectedIndex)}. {questResultModal.quest.options[questResultModal.selectedIndex]}
-                </div>
-                <div className="font-extrabold text-emerald-700 dark:text-emerald-300">
-                  Đáp án đúng: {String.fromCharCode(65 + questResultModal.quest.correctIndex)}. {questResultModal.quest.options[questResultModal.quest.correctIndex]}
-                </div>
-              </div>
-            )}
-
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed space-y-1">
-              <div className="font-extrabold text-slate-900 dark:text-white">Giải thích:</div>
-              <p>{questResultModal.quest.explanation}</p>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                {questResultModal.remainingCount > 0
-                  ? `Còn ${questResultModal.remainingCount}/3 thử thách hôm nay`
-                  : 'Bạn đã hoàn tất toàn bộ thử thách hôm nay!'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setQuestResultModal(null)}
-                className="px-6 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer shadow-xs"
-              >
-                Hoàn tất
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <HomeDailyQuestModals
+        activeDailyQuest={activeDailyQuest}
+        selectedOptionIdx={selectedOptionIdx}
+        questSubmitting={questSubmitting}
+        questResultModal={questResultModal}
+        onCloseQuest={() => setActiveDailyQuest(null)}
+        onSelectOption={setSelectedOptionIdx}
+        onSubmitAnswer={handleSubmitDailyQuestAnswer}
+        onCloseResult={() => setQuestResultModal(null)}
+      />
 
     </div>
   );

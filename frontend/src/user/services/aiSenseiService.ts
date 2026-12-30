@@ -25,8 +25,43 @@ export interface AiSenseiEvaluationResult {
   pedagogicalFeedback: string;
   naturalExpressionSuggestion: string;
   model: string;
-  source: 'GEMINI_LIVE' | 'OLLAMA_QWEN' | 'WHITELIST_FALLBACK' | 'LOCAL_CLIENT';
+  source: 'GEMINI_LIVE' | 'GEMINI_PRO' | 'LOCAL_LLM' | 'WHITELIST_FALLBACK' | 'LOCAL_CLIENT';
+  evaluationEngine?: 'GEMINI_LIVE' | 'GEMINI_PRO' | 'LOCAL_LLM' | 'RULE_ENGINE_LOCAL';
+  ruleEngineVersion?: string;
+  totalTokens?: number;
   latencyMs: number;
+}
+
+export interface RoleplayTurnMessage {
+  role: 'SENSEI' | 'USER';
+  text: string;
+}
+
+export interface RoleplaySessionSummary {
+  averageScore: number;
+  totalTurns: number;
+  repeatedErrors: string[];
+  goodVocabularyUsed: string[];
+  recommendedSrsTerms: string[];
+  naturalnessComment: string;
+}
+
+export interface RoleplayTurnResponse {
+  turnNumber: number;
+  maxTurns: number;
+  turnScore: number;
+  replyJp: string;
+  replyVi: string;
+  turnFeedbackVi: string;
+  particleErrors: string[];
+  matchedWhitelistTerms?: string[];
+  completedGoals: string[];
+  remainingGoals: string[];
+  sessionCompleted: boolean;
+  source: string;
+  model: string;
+  latencyMs: number;
+  finalSummary?: RoleplaySessionSummary;
 }
 
 export interface SubmitAiAppealPayload {
@@ -38,10 +73,16 @@ export interface SubmitAiAppealPayload {
   aiFeedback: string;
   aiScore: number;
   studentReason: string;
+  modelVersion?: string;
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const RULE_ENGINE_VERSION = '1.1.0';
+const MAX_STUDENT_INPUT_LENGTH = 500;
 
+/**
+ * Deterministic rule engine aligned with backend SenseiLocalEvaluator (v1.1.0).
+ */
 function evaluateLocally(params: {
   milestoneId?: string;
   milestoneTitle?: string;
@@ -51,11 +92,18 @@ function evaluateLocally(params: {
   whitelistVocabulary?: string[];
 }): AiSenseiEvaluationResult {
   const started = performance.now();
-  const input = params.studentInput.trim();
+  const rawInput = params.studentInput.trim();
+  const input = rawInput.length > MAX_STUDENT_INPUT_LENGTH
+    ? rawInput.slice(0, MAX_STUDENT_INPUT_LENGTH)
+    : rawInput;
   const particleErrors: string[] = [];
   const matchedWhitelistTerms: string[] = [];
 
+  const isBlank = input.length === 0;
+  const isTooLong = rawInput.length > MAX_STUDENT_INPUT_LENGTH;
   const hasJapanese = /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]/.test(input);
+  const hasVietnameseDiacritics = /[À-ỹ]/.test(input);
+  const hasLongLatinRun = /[A-Za-zÀ-ỹ]{4,}/.test(input);
   const hasPolite = /(です|ます|ました|ません|ください|ありがとう|おはよう|こんにちは|よろしく)/.test(input);
   const required = params.requiredKeywords || [];
   const hasRequired = required.length === 0 || required.some(k => k && input.includes(k));
@@ -66,29 +114,42 @@ function evaluateLocally(params: {
     }
   });
 
-  if (input.includes('私わ') || input.includes('わたしわ')) {
-    particleErrors.push('Lỗi trợ từ chủ đề: dùng 「は」 thay vì 「わ」 sau 「私／わたし」.');
-  }
-  if (input.includes('行きます') && input.includes('を') && !input.includes('へ') && !input.includes('に')) {
-    particleErrors.push('Động từ 「行きます」 đi với trợ từ chỉ hướng 「へ」 hoặc 「に」 thay vì 「を」.');
-  }
-  if (/(はは|をを|にに)/.test(input)) {
-    particleErrors.push('Phát hiện lặp trợ từ liên tiếp chưa tự nhiên.');
-  }
-  if (
-    hasJapanese &&
-    input.length >= 6 &&
-    !/[はがをにでのへ]/.test(input) &&
-    !/(おはよう|初めまして|ありがとう|こんにちは)/.test(input)
-  ) {
-    particleErrors.push('Câu có thể đang thiếu trợ từ liên kết (は / が / を / に / で).');
+  if (isBlank) {
+    particleErrors.push('Vui lòng nhập câu trả lời bằng tiếng Nhật trước khi gửi chấm.');
+  } else if (!hasJapanese) {
+    particleErrors.push('Vui lòng nhập câu bằng chữ tiếng Nhật (Hiragana / Katakana / Kanji), tránh chỉ dùng Romaji hoặc tiếng Việt.');
+  } else {
+    if (isTooLong) {
+      particleErrors.push('Câu trả lời vượt quá 500 ký tự nên chỉ chấm phần đầu câu.');
+    }
+    if (hasVietnameseDiacritics || hasLongLatinRun) {
+      particleErrors.push('Phát hiện chữ tiếng Việt/Latin xen lẫn trong câu tiếng Nhật. Hãy chuyển toàn bộ sang chữ Nhật.');
+    }
+    if (input.includes('私わ') || input.includes('わたしわ')) {
+      particleErrors.push('Lỗi trợ từ chủ đề: dùng 「は」 thay vì 「わ」 sau 「私／わたし」.');
+    }
+    if (input.includes('行きます') && input.includes('を') && !input.includes('へ') && !input.includes('に')) {
+      particleErrors.push('Động từ 「行きます」 đi với trợ từ chỉ hướng 「へ」 hoặc 「に」 thay vì 「を」.');
+    }
+    if (/(はは|をを|にに|がが|でで)/.test(input)) {
+      particleErrors.push('Phát hiện lặp trợ từ liên tiếp không tự nhiên trong câu.');
+    }
+    if (
+      input.length >= 6 &&
+      !/[はがをにでのへ]/.test(input) &&
+      !/(おはよう|初めまして|はじめまして|ありがとう|こんにちは)/.test(input)
+    ) {
+      particleErrors.push('Câu còn thiếu trợ từ liên kết (như は / が / を / に / で / へ) giữa các thành phần.');
+    }
   }
 
-  let score = 4;
-  if (!hasJapanese) {
+  let score: number;
+  if (isBlank) {
+    score = 0;
+  } else if (!hasJapanese) {
     score = 2;
-    particleErrors.push('Vui lòng gõ câu bằng chữ tiếng Nhật (Hiragana / Katakana / Kanji).');
   } else {
+    score = 4;
     if (input.length >= 4) score += 1;
     if (hasPolite) score += 2;
     if (hasRequired) score += 2;
@@ -97,35 +158,45 @@ function evaluateLocally(params: {
     score = Math.max(1, Math.min(10, score));
   }
 
-  const passed = score >= 6;
+  const passed = !isBlank && score >= 6;
   const feedbackParts: string[] = [];
-  if (!hasJapanese) {
-    feedbackParts.push('Câu trả lời chưa dùng chữ tiếng Nhật. Hãy chuyển bộ gõ sang tiếng Nhật để AI Sensei đánh giá chính xác.');
+  if (isBlank) {
+    feedbackParts.push('Chưa có nội dung để đánh giá.');
+  } else if (!hasJapanese) {
+    feedbackParts.push('Câu trả lời chưa sử dụng ký tự tiếng Nhật. Hãy chuyển bàn phím sang Hiragana/Kanji để luyện viết.');
   } else if (passed) {
-    feedbackParts.push('Tuyệt vời! Câu trả lời lịch sự, đúng bối cảnh tình huống.');
+    feedbackParts.push('Tốt lắm! Câu viết đúng sắc thái lịch sự và phù hợp ngữ cảnh cột mốc.');
     if (matchedWhitelistTerms.length > 0) {
-      feedbackParts.push(`Đã áp dụng tốt từ vựng bài học: ${matchedWhitelistTerms.slice(0, 3).join(', ')}.`);
+      feedbackParts.push(`(Đã vận dụng tốt từ Whitelist: ${matchedWhitelistTerms.slice(0, 3).join(', ')})`);
+    }
+    if (particleErrors.length > 0) {
+      feedbackParts.push('Lưu ý nhỏ về trợ từ/cấu trúc để câu tự nhiên hơn.');
     }
   } else {
     feedbackParts.push('Câu viết cần chỉnh sửa thêm.');
     if (!hasRequired && required.length > 0) {
-      feedbackParts.push(`Hãy lồng ghép mẫu câu trọng tâm [${required.join(' / ')}].`);
+      feedbackParts.push(`Hãy vận dụng mẫu câu trọng tâm [${required.join(' / ')}].`);
     }
     if (!hasPolite) {
-      feedbackParts.push('Nên sử dụng vị ngữ lịch sự (〜です / 〜ます).');
+      feedbackParts.push('Nên dùng đuôi câu lịch sự (〜です / 〜ます).');
+    }
+    if (particleErrors.length > 0) {
+      feedbackParts.push(particleErrors[0]);
     }
   }
 
   let suggestion: string;
-  if (!hasJapanese) {
-    suggestion = params.sampleAnswer || '初めまして、どうぞよろしくお願いします。';
+  if (isBlank || !hasJapanese) {
+    suggestion = params.sampleAnswer || 'すみません、もう一度お願いします。';
   } else {
     let polished = input
       .replace(/私わ/g, '私は')
       .replace(/わたしわ/g, 'わたしは')
       .replace(/はは/g, 'は')
       .replace(/をを/g, 'を')
-      .replace(/にに/g, 'に');
+      .replace(/にに/g, 'に')
+      .replace(/がが/g, 'が')
+      .replace(/でで/g, 'で');
     if (polished.includes('行きます') && polished.includes('を') && !polished.includes('へ') && !polished.includes('に')) {
       polished = polished.replace('を', 'へ');
     }
@@ -150,7 +221,9 @@ function evaluateLocally(params: {
     naturalExpressionSuggestion: suggestion,
     model: 'kizuna-whitelist-local',
     source: 'LOCAL_CLIENT',
-    latencyMs: Math.max(10, Math.round(performance.now() - started))
+    evaluationEngine: 'RULE_ENGINE_LOCAL',
+    ruleEngineVersion: RULE_ENGINE_VERSION,
+    latencyMs: Math.max(12, Math.round(performance.now() - started))
   };
 }
 
@@ -160,7 +233,7 @@ export const aiSenseiService = {
    * falling back to the deterministic local whitelist/particle evaluator when offline.
    */
   async evaluateSentence(params: {
-    provider?: 'GEMINI' | 'QWEN';
+    provider?: 'AUTO' | 'GEMINI' | 'GEMINI_PRO' | 'LOCAL_LLM';
     milestoneId: string;
     milestoneTitle: string;
     dialogueTitle?: string;
@@ -177,19 +250,20 @@ export const aiSenseiService = {
       throw new Error('Tính năng chấm viết câu AI Sensei Quest 4 hiện đang tạm tắt bởi Quản trị viên.');
     }
 
-    const provider = params.provider ?? 'QWEN';
+    const provider = params.provider ?? 'AUTO';
     const requestBody = { ...params, provider };
     const endpoint = `${API_BASE_URL}/api/v1/ai/sensei/evaluate`;
-    // The local development proxy can still reach Ollama when the machine has no Internet.
-    const localQwen = import.meta.env.DEV && provider === 'QWEN' && !API_BASE_URL &&
-      ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
-    if (typeof navigator !== 'undefined' && (navigator.onLine !== false || localQwen)) {
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
       try {
+        const jwt = authService.getBackendJwt();
         const res = await fetch(endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(jwt ? { Authorization: `Bearer ${jwt}` } : {})
+          },
           body: JSON.stringify(requestBody),
-          signal: AbortSignal.timeout(provider === 'QWEN' ? 80000 : 20000)
+          signal: AbortSignal.timeout(provider === 'LOCAL_LLM' ? 60000 : 20000)
         });
         if (res.status === 503) {
           const errJson = await res.json().catch(() => null);
@@ -212,6 +286,9 @@ export const aiSenseiService = {
               naturalExpressionSuggestion: data.naturalExpressionSuggestion || params.sampleAnswer || params.studentInput,
               model: data.model || 'gemini-3.5-flash-lite',
               source: data.source || 'GEMINI_LIVE',
+              evaluationEngine: data.evaluationEngine || (data.source === 'WHITELIST_FALLBACK' ? 'RULE_ENGINE_LOCAL' : data.source),
+              ruleEngineVersion: data.ruleEngineVersion,
+              totalTokens: typeof data.totalTokens === 'number' ? data.totalTokens : undefined,
               latencyMs: Number(data.latencyMs || 0)
             };
           }
@@ -265,7 +342,8 @@ export const aiSenseiService = {
           studentInput: payload.studentInput,
           aiFeedback: payload.aiFeedback,
           aiScore: payload.aiScore,
-          studentReason: payload.studentReason
+          studentReason: payload.studentReason,
+          ...(payload.modelVersion ? { modelVersion: payload.modelVersion } : {})
         }),
         signal: AbortSignal.timeout(5000)
       });
@@ -317,6 +395,119 @@ export const aiSenseiService = {
     return { ok: true, id: auditId };
   },
 
+  async evaluateRoleplayTurn(params: {
+    milestoneId: string;
+    milestoneTitle: string;
+    scenarioTitle: string;
+    partnerName?: string;
+    partnerRole?: string;
+    partnerOpeningJp?: string;
+    partnerOpeningVi?: string;
+    learnerPrompt?: string;
+    sampleAnswer?: string;
+    studentInput: string;
+    turnNumber: number;
+    maxTurns: number;
+    goals: string[];
+    completedGoals: string[];
+    requiredKeywords?: string[];
+    whitelistVocabulary?: string[];
+    whitelistGrammar?: string[];
+    history: RoleplayTurnMessage[];
+    priorScores: number[];
+    priorErrors: string[];
+  }): Promise<RoleplayTurnResponse> {
+    const jwt = authService.getBackendJwt();
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false && jwt) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/v1/ai/sensei/roleplay-turn`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${jwt}`
+          },
+          body: JSON.stringify(params),
+          signal: AbortSignal.timeout(20000)
+        });
+        if (res.status === 503) {
+          const errJson = await res.json().catch(() => null);
+          throw new Error(errJson?.message || 'Tính năng AI Sensei Quest 4 hiện đang tạm tắt bởi Quản trị viên.');
+        }
+        if (res.ok) {
+          const envelope = await res.json();
+          if (envelope?.data?.replyJp) {
+            return envelope.data as RoleplayTurnResponse;
+          }
+        }
+      } catch (err: any) {
+        if (err instanceof Error && err.message.includes('tạm tắt bởi Quản trị viên')) throw err;
+      }
+    }
+
+    // Offline client-side stateful fallback aligned with backend RoleplaySessionService
+    const localEval = evaluateLocally({
+      milestoneId: params.milestoneId,
+      milestoneTitle: params.milestoneTitle,
+      studentInput: params.studentInput,
+      sampleAnswer: params.sampleAnswer,
+      requiredKeywords: params.requiredKeywords,
+      whitelistVocabulary: params.whitelistVocabulary
+    });
+    const text = params.studentInput.trim();
+    const isQuestion = /[か？?]|どこ|いくら|何/.test(text);
+    const hasGreeting = /はじめまして|初めまして|こんにちは|おはよう|すみません/.test(text);
+    const hasClosing = /ありがとう|よろしく|失礼|また/.test(text);
+    const completed = [...params.completedGoals];
+    const remainingBefore = params.goals.filter(g => !completed.includes(g));
+    if (remainingBefore.length > 0 && localEval.evaluatedScore >= 6) {
+      completed.push(remainingBefore[0]);
+    }
+    const remaining = params.goals.filter(g => !completed.includes(g));
+    const sessionCompleted = remaining.length === 0 || params.turnNumber >= params.maxTurns;
+    const replyJp = isQuestion
+      ? 'いい質問ですね！もちろん大丈夫です。もう少し教えてください。'
+      : hasGreeting
+      ? 'はい、よろしくお願いします！今日はどのようなご用件ですか。'
+      : hasClosing || sessionCompleted
+      ? 'ありがとうございました！とても上手な会話でした。'
+      : 'わかりました！続けてもう一言、具体的に話してみてください。';
+    const replyVi = isQuestion
+      ? 'Câu hỏi hay đấy! Tất nhiên là được. Bạn nói cụ thể thêm nhé.'
+      : hasGreeting
+      ? 'Rất vui được trò chuyện! Hôm nay bạn cần trao đổi việc gì nhỉ?'
+      : hasClosing || sessionCompleted
+      ? 'Cảm ơn bạn! Cuộc hội thoại rất tốt.'
+      : 'Mình hiểu rồi! Bạn thử nói tiếp thêm một câu cụ thể nhé.';
+    const allScores = [...params.priorScores, localEval.evaluatedScore];
+    const avg = Math.round((allScores.reduce((a, b) => a + b, 0) / allScores.length) * 10) / 10;
+    return {
+      turnNumber: params.turnNumber,
+      maxTurns: params.maxTurns,
+      turnScore: localEval.evaluatedScore,
+      replyJp,
+      replyVi,
+      turnFeedbackVi: localEval.pedagogicalFeedback,
+      particleErrors: localEval.particleErrors,
+      matchedWhitelistTerms: localEval.matchedWhitelistTerms,
+      completedGoals: completed,
+      remainingGoals: remaining,
+      sessionCompleted,
+      source: 'LOCAL_CLIENT',
+      model: 'kizuna-roleplay-local',
+      latencyMs: localEval.latencyMs,
+      finalSummary: sessionCompleted
+        ? {
+            averageScore: avg,
+            totalTurns: params.turnNumber,
+            repeatedErrors: [...params.priorErrors, ...localEval.particleErrors].slice(0, 3),
+            goodVocabularyUsed: localEval.matchedWhitelistTerms || [],
+            recommendedSrsTerms: (localEval.matchedWhitelistTerms || params.requiredKeywords || []).slice(0, 5),
+            naturalnessComment: avg >= 7 ? 'Hội thoại mạch lạc và đúng sắc thái lịch sự.' : 'Cần luyện thêm trợ từ và đuôi câu lịch sự.'
+          }
+        : undefined
+    };
+  },
+
   async explainExamQuestion(params: {
     questionId: string;
     examId?: string;
@@ -347,9 +538,13 @@ export const aiSenseiService = {
     }
 
     // 2. Call Spring Boot Gemini API (also saves back into Firestore cache)
+    const jwt = authService.getBackendJwt();
     const res = await fetch(`${API_BASE_URL}/api/v1/ai/exam/explain`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {})
+      },
       body: JSON.stringify(params),
       signal: AbortSignal.timeout(25000)
     });

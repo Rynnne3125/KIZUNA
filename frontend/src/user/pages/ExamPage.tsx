@@ -26,37 +26,18 @@ import { kizunaService } from '../services/kizunaService';
 import { authService } from '../services/authService';
 import { progressService, UserExamResult } from '../services/progressService';
 import { Exam } from '../types/kizuna';
-
-// Thời lượng thi chuẩn chính thức theo quy định JLPT (tính bằng phút)
-const JLPT_STANDARD_DURATIONS: Record<string, number> = {
-  N5: 105,
-  N4: 125,
-  N3: 140,
-  N2: 155,
-  N1: 170
-};
-
-const LEVEL_FILTERS = [
-  { id: 'ALL', label: 'Tất cả cấp độ', kanji: '全' },
-  { id: 'N5', label: 'N5 Nhập môn (105p)', kanji: '入門' },
-  { id: 'N4', label: 'N4 Sơ cấp (125p)', kanji: '初級' },
-  { id: 'N3', label: 'N3 Trung cấp (140p)', kanji: '中級' },
-  { id: 'N2', label: 'N2 Trung thượng (155p)', kanji: '中上' },
-  { id: 'N1', label: 'N1 Thượng cấp (170p)', kanji: '上級' },
-];
-
-type ExamMode = 'exam' | 'practice';
-
-interface ScoreDetail {
-  total: number;
-  correct: number;
-  wrong: number;
-  unanswered: number;
-  percentage: number;
-  isPassed: boolean;
-  timeSpentSeconds: number;
-  isTimeUp: boolean;
-}
+import { ChoukaiAudioPlayer } from '../components/exam/ChoukaiAudioPlayer';
+import { ExamCatalogView } from './exam/ExamCatalogView';
+import { CommunityArenaView } from './exam/CommunityArenaView';
+import { ExamConfirmModals } from './exam/ExamConfirmModals';
+import { ExamScoreSummary } from './exam/ExamScoreSummary';
+import { useExamBehaviorTracker, type ExamBehaviorSummary } from './exam/useExamBehaviorTracker';
+import {
+  formatExamTime,
+  JLPT_STANDARD_DURATIONS,
+  type ExamMode,
+  type ScoreDetail
+} from './exam/examConstants';
 
 export const ExamPage: React.FC = () => {
   const currentUser = authService.getCurrentUser();
@@ -65,6 +46,7 @@ export const ExamPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [levelFilter, setLevelFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [catalogSection, setCatalogSection] = useState<'JLPT' | 'ARENA'>('JLPT');
 
   // Lịch sử làm bài của học viên
   const [examResults, setExamResults] = useState<Record<string, UserExamResult>>({});
@@ -76,6 +58,8 @@ export const ExamPage: React.FC = () => {
   const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [scoreResult, setScoreResult] = useState<ScoreDetail | null>(null);
+  const [behaviorSummary, setBehaviorSummary] = useState<ExamBehaviorSummary | null>(null);
+  const behaviorTracker = useExamBehaviorTracker();
   const [loadingExamDetail, setLoadingExamDetail] = useState(false);
 
   // Modals xác nhận
@@ -141,24 +125,7 @@ export const ExamPage: React.FC = () => {
     }
   }, [examMode, isTimerRunning, secondsRemaining, isSubmitted]);
 
-  const formatTime = (secs: number) => {
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
-    const s = secs % 60;
-    if (h > 0) {
-      return `${h}:${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
-    }
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
-  };
-
-  const formatDurationSpent = (secs: number) => {
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
-    const s = secs % 60;
-    if (h > 0) return `${h} giờ ${m} phút ${s} giây`;
-    if (m > 0) return `${m} phút ${s} giây`;
-    return `${s} giây`;
-  };
+  const formatTime = formatExamTime;
 
   const filteredExams = useMemo(() => {
     if (!searchQuery.trim()) return exams;
@@ -187,6 +154,8 @@ export const ExamPage: React.FC = () => {
         setUserAnswers({});
         setIsSubmitted(false);
         setScoreResult(null);
+        setBehaviorSummary(null);
+        behaviorTracker.reset();
 
         const standardDurationMin = JLPT_STANDARD_DURATIONS[fullExam.level?.toUpperCase()] || 120;
         const examDurationMin = (fullExam.durationMinutes && fullExam.durationMinutes > 0)
@@ -212,6 +181,7 @@ export const ExamPage: React.FC = () => {
   const handleSelectOption = (questionId: string, optionId: string) => {
     if (isSubmitted) return;
     if (examMode === 'practice' && userAnswers[questionId]) return;
+    behaviorTracker.recordAnswer(questionId, userAnswers[questionId], optionId);
     setUserAnswers(prev => ({ ...prev, [questionId]: optionId }));
   };
 
@@ -311,6 +281,7 @@ export const ExamPage: React.FC = () => {
     };
 
     setScoreResult(scoreData);
+    setBehaviorSummary(behaviorTracker.buildSummary(activeExam.questionSets, timeSpent));
     setIsSubmitted(true);
 
     if (currentUser?.id) {
@@ -572,115 +543,19 @@ export const ExamPage: React.FC = () => {
 
         {/* 2. BẢNG TỔNG KẾT KẾT QUẢ THI KHI NỘP BÀI */}
         {isSubmitted && scoreResult && (
-          <div className="bg-gradient-to-br from-white to-stone-50 dark:from-slate-900 dark:to-slate-900/95 border border-slate-200 dark:border-slate-800 border-l-4 border-l-rose-600 rounded-2xl p-5 sm:p-7 shadow-sm">
-            {scoreResult.isTimeUp && (
-              <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl p-3 mb-4 text-xs sm:text-sm font-bold text-rose-800 dark:text-rose-300 flex items-center gap-2">
-                <AlertCircle size={16} className="text-rose-500 shrink-0" />
-                <span>Hết thời gian thi chính thức theo chuẩn JLPT! Hệ thống đã tự động thu bài và chấm điểm của bạn.</span>
-              </div>
-            )}
-
-            <div className="text-center mb-5">
-              <div className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-extrabold mb-3 border ${
-                scoreResult.percentage >= 80
-                  ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
-                  : scoreResult.percentage >= 50
-                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                    : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-              }`}>
-                {scoreResult.percentage >= 80 ? (
-                  <>
-                    <Sparkles size={15} />
-                    <span>合格見込み · XUẤT SẮC - ĐẠT CHUẨN ĐỖ CAO</span>
-                  </>
-                ) : scoreResult.percentage >= 50 ? (
-                  <>
-                    <Award size={15} />
-                    <span>合格圏内 · ĐẠT CHUẨN ĐỖ CƠ BẢN</span>
-                  </>
-                ) : (
-                  <>
-                    <AlertCircle size={15} />
-                    <span>要復習 · CẦN CỐ GẮNG ÔN TẬP THÊM</span>
-                  </>
-                )}
-              </div>
-
-              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mb-1">
-                {scoreResult.correct}{' '}
-                <span className="text-xl text-slate-500 dark:text-slate-400">/ {scoreResult.total} câu đúng</span>
-                <span className="text-2xl text-rose-600 dark:text-rose-400 ml-2.5">({scoreResult.percentage}%)</span>
-              </div>
-              <div className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                Tiến trình đã được tự động lưu vào hồ sơ học tập KIZUNA của bạn
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 border-t border-slate-200 dark:border-slate-800 pt-4">
-              <div className="bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
-                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                  <Clock size={13} /> THỜI GIAN LÀM BÀI
-                </div>
-                <div className="text-base font-extrabold text-slate-900 dark:text-white mt-1">
-                  {formatDurationSpent(scoreResult.timeSpentSeconds)}
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Quy định: {Math.round(totalDurationSeconds / 60)} phút
-                </div>
-              </div>
-
-              <div className="bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
-                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                  <FileText size={13} /> TIẾN ĐỘ TRẢ LỜI
-                </div>
-                <div className="text-base font-extrabold text-slate-900 dark:text-white mt-1">
-                  {scoreResult.total - scoreResult.unanswered} / {scoreResult.total} câu
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Hoàn thành {Math.round(((scoreResult.total - scoreResult.unanswered) / (scoreResult.total || 1)) * 100)}% đề thi
-                </div>
-              </div>
-
-              <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 rounded-xl p-3">
-                <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-                  <CheckCircle2 size={13} /> SỐ CÂU ĐÚNG
-                </div>
-                <div className="text-lg font-black text-emerald-700 dark:text-emerald-300 mt-1">
-                  {scoreResult.correct} câu
-                </div>
-                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
-                  Đạt {scoreResult.percentage}% điểm
-                </div>
-              </div>
-
-              <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/70 rounded-xl p-3">
-                <div className="text-[11px] font-bold text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
-                  <AlertCircle size={13} /> CÂU SAI & BỎ QUA
-                </div>
-                <div className="text-lg font-black text-rose-700 dark:text-rose-300 mt-1">
-                  {scoreResult.wrong + scoreResult.unanswered} câu
-                </div>
-                <div className="text-[11px] text-rose-600 dark:text-rose-400 mt-0.5">
-                  {scoreResult.wrong} câu sai · {scoreResult.unanswered} chưa chọn
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 p-2.5 px-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-600 dark:text-slate-300 text-center">
-              Toàn bộ câu hỏi bên dưới đã mở khóa đầy đủ Furigana, giải thích từ vựng/ngữ pháp và kịch bản dịch nghĩa để bạn ôn tập.
-            </div>
-          </div>
+          <ExamScoreSummary
+            scoreResult={scoreResult}
+            totalDurationSeconds={totalDurationSeconds}
+            behaviorSummary={behaviorSummary}
+          />
         )}
 
         {/* 3. AUDIO PLAYER CHUNG CHO CHOUKAI */}
         {activeExam.audioUrl && !(activeExam.questionSets || []).some(qs => Boolean(qs.audioUrl)) && (
-          <div className="p-4 sm:p-5 bg-teal-50/70 dark:bg-teal-950/30 rounded-2xl border border-teal-200 dark:border-teal-800/70 border-l-4 border-l-teal-600 dark:border-l-teal-500">
-            <div className="text-xs sm:text-sm font-extrabold text-teal-800 dark:text-teal-300 mb-2 flex items-center gap-2">
-              <Headphones size={16} />
-              <span>File Nghe Audio Chính Thức (JLPT Official Choukai Audio):</span>
-            </div>
-            <audio src={activeExam.audioUrl} controls className="w-full h-10 outline-none" />
-          </div>
+          <ChoukaiAudioPlayer
+            src={activeExam.audioUrl}
+            label="File Nghe Audio Chính Thức (JLPT Official Choukai Audio):"
+          />
         )}
 
         {/* 4. TOÀN BỘ CÁC PHẦN THI (MONDAI QUESTION SETS) */}
@@ -714,12 +589,12 @@ export const ExamPage: React.FC = () => {
 
                 {/* Audio player riêng cho Mondai */}
                 {qs.audioUrl && (
-                  <div className="bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800/70 rounded-xl p-3 mb-4">
-                    <div className="text-xs font-bold text-teal-800 dark:text-teal-300 mb-1.5 flex items-center gap-1.5">
-                      <Headphones size={14} />
-                      <span>File nghe Mondai này:</span>
-                    </div>
-                    <audio src={qs.audioUrl} controls preload="none" className="w-full h-9 outline-none" />
+                  <div className="mb-4">
+                    <ChoukaiAudioPlayer
+                      src={qs.audioUrl}
+                      label="File nghe Mondai này:"
+                      compact
+                    />
                   </div>
                 )}
 
@@ -797,7 +672,7 @@ export const ExamPage: React.FC = () => {
                           </div>
                         )}
                         {q.audioUrl && (
-                          <audio src={q.audioUrl} controls preload="none" className="w-full h-9 outline-none" />
+                          <ChoukaiAudioPlayer src={q.audioUrl} compact />
                         )}
 
                         {/* Tiêu đề câu hỏi kèm huy hiệu đúng/sai */}
@@ -1087,358 +962,72 @@ export const ExamPage: React.FC = () => {
           </div>
         )}
 
-        {/* MODAL XÁC NHẬN NỘP BÀI */}
-        {showSubmitModal && (
-          <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-5">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col gap-5 animate-[kizunaModalIn_0.2s_cubic-bezier(0.16,1,0.3,1)]">
-              <div className="flex items-center gap-3.5">
-                <div className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 ${
-                  countUnansweredQuestions() > 0
-                    ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400'
-                    : 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400'
-                }`}>
-                  {countUnansweredQuestions() > 0 ? <AlertCircle size={25} /> : <FileCheck size={25} />}
-                </div>
-                <div>
-                  <h3 className="text-lg font-extrabold text-slate-900 dark:text-white m-0 font-jp-serif">
-                    Xác nhận nộp bài thi
-                  </h3>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {activeExam.label} ({activeExam.level})
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 grid grid-cols-2 gap-3">
-                <div>
-                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">TIẾN ĐỘ TRẢ LỜI</div>
-                  <div className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
-                    {answeredCount} <span className="text-xs text-slate-500 dark:text-slate-400">/ {totalQuestionsCount} câu</span>
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">THỜI GIAN CÒN LẠI</div>
-                  <div className={`text-lg font-black mt-0.5 ${
-                    secondsRemaining < 300 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'
-                  }`}>
-                    {formatTime(secondsRemaining)}
-                  </div>
-                </div>
-              </div>
-
-              {countUnansweredQuestions() > 0 ? (
-                <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl p-3 text-xs sm:text-sm text-rose-800 dark:text-rose-200 leading-relaxed flex gap-2.5">
-                  <AlertCircle size={18} className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                  <div>
-                    Bạn còn <strong className="text-rose-700 dark:text-rose-300">{countUnansweredQuestions()} câu hỏi chưa trả lời</strong>!
-                    Các câu chưa làm sẽ được tính là 0 điểm. Bạn có chắc chắn muốn nộp bài ngay không?
-                  </div>
-                </div>
-              ) : (
-                <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl p-3 text-xs sm:text-sm text-emerald-800 dark:text-emerald-200 leading-relaxed flex gap-2.5">
-                  <CheckCircle2 size={18} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                  <div>
-                    Bạn đã hoàn thành đủ <strong>{totalQuestionsCount}</strong> câu hỏi. Hãy xác nhận để chấm điểm và lưu tiến trình!
-                  </div>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2.5 mt-1">
-                <button
-                  type="button"
-                  onClick={handleCancelSubmit}
-                  className="px-4 py-2.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl font-bold text-xs sm:text-sm cursor-pointer transition-colors"
-                >
-                  Kiểm tra lại bài
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmSubmit}
-                  className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-extrabold text-xs sm:text-sm flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
-                >
-                  <CheckCircle2 size={16} /> Xác nhận nộp bài
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* MODAL XÁC NHẬN RỜI PHÒNG THI */}
-        {showExitModal && (
-          <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-5">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col gap-4 animate-[kizunaModalIn_0.2s_cubic-bezier(0.16,1,0.3,1)]">
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <AlertCircle size={25} />
-                </div>
-                <div>
-                  <h3 className="text-lg font-extrabold text-slate-900 dark:text-white m-0 font-jp-serif">
-                    Rời khỏi phòng thi?
-                  </h3>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Bài làm hiện tại chưa được nộp
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl p-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200 leading-relaxed">
-                Bạn đã trả lời được <strong>{answeredCount}</strong> câu hỏi. Nếu rời phòng thi bây giờ, kết quả lần thi này sẽ không được lưu vào hệ thống.
-              </div>
-
-              <div className="flex justify-end gap-2.5 mt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowExitModal(false)}
-                  className="px-4 py-2.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl font-bold text-xs sm:text-sm cursor-pointer transition-colors"
-                >
-                  Ở lại làm tiếp
-                </button>
-                <button
-                  type="button"
-                  onClick={performExit}
-                  className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-extrabold text-xs sm:text-sm cursor-pointer transition-colors"
-                >
-                  Xác nhận rời đi
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <ExamConfirmModals
+          examLabel={activeExam.label}
+          examLevel={activeExam.level}
+          showSubmitModal={showSubmitModal}
+          showExitModal={showExitModal}
+          answeredCount={answeredCount}
+          unansweredCount={countUnansweredQuestions()}
+          totalQuestionsCount={totalQuestionsCount}
+          secondsRemaining={secondsRemaining}
+          onCancelSubmit={handleCancelSubmit}
+          onConfirmSubmit={handleConfirmSubmit}
+          onCancelExit={() => setShowExitModal(false)}
+          onConfirmExit={performExit}
+        />
       </div>
     );
   }
 
-  // =========================================================================
-  // GIAO DIỆN DANH MỤC ĐỀ THI JLPT (CATALOG VIEW)
-  // =========================================================================
   return (
-    <div className="max-w-6xl mx-auto pb-16 space-y-5">
-      <style>{`
-        @keyframes kanjiSpin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-        @keyframes kizunaModalIn {
-          from { opacity: 0; transform: scale(0.96) translateY(6px); }
-          to { opacity: 1; transform: scale(1) translateY(0); }
-        }
-      `}</style>
-
-      {/* 1. HERO BANNER */}
-      <div className="bg-gradient-to-br from-white to-stone-50 dark:from-slate-900 dark:to-slate-900/95 border border-slate-200 dark:border-slate-800 border-l-4 border-l-rose-600 rounded-2xl p-5 sm:p-7 shadow-xs transition-colors">
-        <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white m-0 font-jp-serif">
-            Kho Đề Thi JLPT (N5 – N1)
-          </h1>
-          <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-            {catalogTotalExams} bộ đề chính thức
-          </span>
-        </div>
-
-        <div className="flex gap-2.5 flex-wrap">
-          <div className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
-            <Target size={14} className="text-rose-600 dark:text-rose-400" />
-            <span>{catalogTotalExams} bộ đề JLPT chuẩn hóa N5 – N1</span>
-          </div>
-
-          <div className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
-            <Clock size={14} className="text-teal-600 dark:text-teal-400" />
-            <span>Thi thật (ẩn Furigana, tính giờ) & Luyện tập (xem đáp án, từ vựng & giải thích ngay)</span>
-          </div>
-
-          <div className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
-            <FileCheck size={14} className="text-blue-600 dark:text-blue-400" />
-            <span>Tự động chấm & lưu tiến trình</span>
-          </div>
+    <div className="space-y-4">
+      <div className="max-w-6xl mx-auto">
+        <div className="inline-flex rounded-2xl bg-white dark:bg-slate-900 p-1.5 border border-slate-200 dark:border-slate-800 shadow-2xs gap-1">
+          <button
+            type="button"
+            onClick={() => setCatalogSection('JLPT')}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer transition-all flex items-center gap-1.5 ${
+              catalogSection === 'JLPT'
+                ? 'bg-rose-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-rose-50 dark:hover:bg-slate-800 hover:text-rose-700'
+            }`}
+          >
+            <Headphones size={15} />
+            <span>Đề thi JLPT & Choukai</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCatalogSection('ARENA')}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer transition-all flex items-center gap-1.5 ${
+              catalogSection === 'ARENA'
+                ? 'bg-rose-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-rose-50 dark:hover:bg-slate-800 hover:text-rose-700'
+            }`}
+          >
+            <Target size={15} />
+            <span>Phòng Ôn Tập Cộng Đồng</span>
+          </button>
         </div>
       </div>
 
-      {/* 2. THANH LỌC BẬC JLPT (N5 - N1) */}
-      <div className="flex gap-2 flex-wrap">
-        {LEVEL_FILTERS.map(lvl => {
-          const isSelected = levelFilter === lvl.id;
-          return (
-            <button
-              key={lvl.id}
-              type="button"
-              onClick={() => setLevelFilter(lvl.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-all flex items-center gap-1.5 border ${
-                isSelected
-                  ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-rose-400 dark:hover:border-rose-600'
-              }`}
-            >
-              <span className={`text-[11px] font-black font-jp-serif ${isSelected ? 'opacity-95' : 'opacity-70'}`}>
-                {lvl.kanji}
-              </span>
-              <span>{lvl.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 3. THANH TÌM KIẾM & BÁO CÁO SỐ LƯỢNG */}
-      <div className="flex justify-between items-center flex-wrap gap-3">
-        <div className="text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300">
-          Tìm thấy <span className="text-rose-600 dark:text-rose-400 font-black">{filteredExams.length}</span> bộ đề thi:
-        </div>
-
-        <div className="relative min-w-[260px] w-full sm:w-72">
-          <Search size={15} className="text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Tìm theo năm, tên đề (vd: 2024, 07)..."
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            className="w-full py-2 pl-9 pr-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-xs sm:text-sm outline-none focus:border-rose-500 dark:focus:border-rose-500 transition-colors"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* 4. LƯỚI DANH SÁCH BỘ ĐỀ THI */}
-      {loading || loadingExamDetail ? (
-        <div className="p-14 text-center text-slate-500 dark:text-slate-400 text-sm flex flex-col items-center gap-3">
-          <div className="w-7 h-7 border-[3px] border-slate-200 dark:border-slate-700 border-t-rose-600 rounded-full animate-[kanjiSpin_0.8s_linear_infinite]" />
-          <span>{loadingExamDetail ? 'Đang mở phòng thi và thiết lập đề...' : 'Đang nạp danh mục đề thi...'}</span>
-        </div>
+      {catalogSection === 'ARENA' ? (
+        <CommunityArenaView />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredExams.map(exam => {
-            const pastResult = examResults[exam.id];
-            const standardDuration = JLPT_STANDARD_DURATIONS[exam.level?.toUpperCase()] || 120;
-            const durationMin = (exam.durationMinutes && exam.durationMinutes > 0)
-              ? exam.durationMinutes
-              : standardDuration;
-
-            return (
-              <div
-                key={exam.id}
-                className={`bg-white dark:bg-slate-900 rounded-2xl border p-5 flex flex-col transition-all duration-150 shadow-2xs hover:shadow-md hover:-translate-y-0.5 hover:border-rose-400 dark:hover:border-rose-500 ${
-                  pastResult
-                    ? pastResult.isPassed
-                      ? 'border-emerald-200 dark:border-emerald-800/80 border-l-4 border-l-emerald-600'
-                      : 'border-rose-200 dark:border-rose-800/80 border-l-4 border-l-rose-600'
-                    : 'border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                {/* Header card */}
-                <div className="flex justify-between items-center mb-2.5">
-                  <span className="bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-md px-2 py-0.5 text-[11px] font-black">
-                    {exam.level}
-                  </span>
-
-                  <span className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 font-semibold">
-                    <Clock size={13} /> {durationMin} phút
-                  </span>
-                </div>
-
-                {/* Tên đề thi */}
-                <h3 className="text-base sm:text-[17px] font-extrabold text-slate-900 dark:text-white m-0 mb-2 font-jp-serif">
-                  {exam.label}
-                </h3>
-
-                {/* Huy hiệu tiến trình */}
-                {pastResult && (
-                  <div className={`rounded-lg px-2.5 py-1.5 mb-3 flex items-center justify-between text-[11px] border ${
-                    pastResult.isPassed
-                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-                  }`}>
-                    <span className="font-extrabold flex items-center gap-1">
-                      {pastResult.isPassed ? <Check size={13} strokeWidth={3} /> : <AlertCircle size={13} />}
-                      {pastResult.score}/{pastResult.total} câu ({pastResult.percentage}%) · {pastResult.isPassed ? 'Đạt' : 'Chưa đạt'}
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400 text-[10px] flex items-center gap-1">
-                      <Calendar size={10} />
-                      {new Date(pastResult.completedAt).toLocaleDateString('vi-VN')}
-                    </span>
-                  </div>
-                )}
-
-                {/* Meta tags */}
-                <div className="flex gap-1.5 flex-wrap mb-4">
-                  <span className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-md px-2 py-0.5 text-[11px] font-semibold">
-                    <FileText size={12} /> {exam.actualQuestionCount || exam.totalQuestions} câu hỏi
-                  </span>
-
-                  {exam.audioUrl && (
-                    <span className="inline-flex items-center gap-1 bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 rounded-md px-2 py-0.5 text-[11px] font-semibold">
-                      <Headphones size={12} /> Choukai
-                    </span>
-                  )}
-
-                  {exam.explanationCount && exam.explanationCount > 0 ? (
-                    <span className="inline-flex items-center gap-1 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-md px-2 py-0.5 text-[11px] font-semibold">
-                      <Lightbulb size={12} /> {exam.explanationCount} giải thích
-                    </span>
-                  ) : null}
-                </div>
-
-                {/* 2 chế độ: Thi thật & Luyện tập */}
-                <div className="mt-auto grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleStartExam(exam.id, 'exam')}
-                    className={`w-full py-2.5 px-2 rounded-xl font-bold text-xs sm:text-[13px] text-white cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
-                      pastResult
-                        ? 'bg-rose-600 hover:bg-rose-700'
-                        : 'bg-slate-800 dark:bg-slate-700 hover:bg-rose-600 dark:hover:bg-rose-600'
-                    }`}
-                  >
-                    <span>{pastResult ? 'Thi lại' : 'Thi thật'}</span>
-                    <ArrowRight size={13} />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleStartExam(exam.id, 'practice')}
-                    className="w-full py-2.5 px-2 rounded-xl font-bold text-xs sm:text-[13px] bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-600 hover:text-white hover:border-teal-600 dark:hover:bg-teal-600 dark:hover:text-white cursor-pointer transition-colors flex items-center justify-center gap-1.5"
-                  >
-                    <Lightbulb size={13} />
-                    <span>Luyện tập</span>
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* MODAL THÔNG BÁO LỖI NẠP ĐỀ */}
-      {loadErrorMsg && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-5">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col gap-4 animate-[kizunaModalIn_0.2s_cubic-bezier(0.16,1,0.3,1)]">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-                <AlertCircle size={24} />
-              </div>
-              <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white m-0">
-                Thông báo
-              </h3>
-            </div>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed m-0">
-              {loadErrorMsg}
-            </p>
-            <div className="flex justify-end mt-1">
-              <button
-                type="button"
-                onClick={() => setLoadErrorMsg(null)}
-                className="px-5 py-2 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 text-white rounded-xl font-bold text-xs sm:text-sm cursor-pointer transition-colors"
-              >
-                Đã hiểu
-              </button>
-            </div>
-          </div>
-        </div>
+        <ExamCatalogView
+          catalogTotalExams={catalogTotalExams}
+          levelFilter={levelFilter}
+          searchQuery={searchQuery}
+          filteredExams={filteredExams}
+          examResults={examResults}
+          loading={loading}
+          loadingExamDetail={loadingExamDetail}
+          loadErrorMsg={loadErrorMsg}
+          onChangeLevelFilter={setLevelFilter}
+          onChangeSearchQuery={setSearchQuery}
+          onStartExam={handleStartExam}
+          onClearError={() => setLoadErrorMsg(null)}
+        />
       )}
     </div>
   );

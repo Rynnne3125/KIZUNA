@@ -11,6 +11,7 @@ import { KanjiPage } from './user/pages/KanjiPage';
 import { RoadmapPage } from './user/pages/RoadmapPage';
 import { LibraryPage } from './user/pages/LibraryPage';
 import { ExamPage } from './user/pages/ExamPage';
+import { InnovationLabPage } from './user/pages/InnovationLabPage';
 import { ProfilePage } from './user/pages/ProfilePage';
 import { AdminDashboardPage } from './admin/pages/AdminDashboardPage';
 import { Smartphone, Download, CheckCircle2, Moon, Sun, Flame, X, Wrench, LogOut, RefreshCw, WifiOff } from 'lucide-react';
@@ -41,6 +42,7 @@ const getTabFromPath = (): UserNavTab => {
     'roadmap': 'roadmap',
     'library': 'library',
     'exam': 'exam',
+    'lab': 'lab',
     'profile': 'profile',
     'admin': 'admin'
   };
@@ -651,6 +653,7 @@ export default function App() {
           />}
           {activeTab === 'library' && <LibraryPage />}
           {activeTab === 'exam' && <ExamPage />}
+          {activeTab === 'lab' && <InnovationLabPage />}
           {activeTab === 'profile' && (
             <ProfilePage
               user={user}

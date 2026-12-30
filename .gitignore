@@ -64,12 +64,16 @@ yarn-error.log*
 scratch/
 .openjlpt_cache/
 frontend/.openjlpt_cache/
+tts-cache/
+backend/tts-cache/
 
 ### Local Data & Mock Datasets (Do NOT commit to GitHub) ###
 public/data/
 **/public/data/
 frontend/public/data/
 frontend/public/local-review-model/
+models/
+*.gguf
 
 ### Environment Variables ###
 .env

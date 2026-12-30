@@ -27,7 +27,8 @@ import {
   AlertTriangle,
   Send,
   Save,
-  CheckCircle2
+  CheckCircle2,
+  Download
 } from 'lucide-react';
 
 interface AiGovernancePanelProps {
@@ -65,6 +66,8 @@ export const AiGovernancePanel: React.FC<AiGovernancePanelProps> = ({
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [bonusByAudit, setBonusByAudit] = useState<Record<string, number>>({});
   const [noteByAudit, setNoteByAudit] = useState<Record<string, string>>({});
+  const [categoryByAudit, setCategoryByAudit] = useState<Record<string, string>>({});
+  const [exportingJsonl, setExportingJsonl] = useState(false);
   const [auditBanner, setAuditBanner] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
 
   // Sandbox state
@@ -168,8 +171,9 @@ export const AiGovernancePanel: React.FC<AiGovernancePanelProps> = ({
     setAuditBanner(null);
     const bonus = bonusByAudit[audit.id] ?? 25;
     const note = noteByAudit[audit.id] ?? '';
+    const errCat = categoryByAudit[audit.id] || (decision === 'APPROVE' ? 'FALSE_POSITIVE' : 'OTHER');
     try {
-      const resolved = await adminService.resolveAiAudit(audit, decision, bonus, note);
+      const resolved = await adminService.resolveAiAudit(audit, decision, bonus, note, errCat);
       if (resolved) {
         onAuditResolved(resolved);
         setAuditBanner({
@@ -186,6 +190,33 @@ export const AiGovernancePanel: React.FC<AiGovernancePanelProps> = ({
       setAuditBanner({ type: 'error', msg: 'Lỗi kết nối khi xử lý khiếu nại.' });
     } finally {
       setResolvingId(null);
+    }
+  };
+
+  const handleExportAuditJsonl = async () => {
+    setExportingJsonl(true);
+    setAuditBanner(null);
+    try {
+      const res = await adminService.exportResolvedAuditsJsonl();
+      if (!res.ok) {
+        setAuditBanner({ type: 'error', msg: res.error || 'Không thể xuất file JSONL.' });
+        return;
+      }
+      const blob = new Blob([res.content || ''], { type: 'application/x-ndjson;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kizuna_ai_audit_dataset_${new Date().toISOString().slice(0, 10)}.jsonl`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setAuditBanner({
+        type: 'success',
+        msg: `Đã xuất ${res.count ?? 0} mẫu phúc khảo ẩn danh PII sang file JSONL.`
+      });
+    } finally {
+      setExportingJsonl(false);
     }
   };
 
@@ -725,7 +756,18 @@ export const AiGovernancePanel: React.FC<AiGovernancePanelProps> = ({
                   Nhận khiếu nại trực tiếp từ Quest 4 (AI Sensei) của học viên. Phê duyệt sẽ tự động hoàn Điểm Năng Động (AP).
                 </p>
               </div>
-              <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto rounded-xl bg-slate-100 dark:bg-slate-800 p-1 gap-1 shrink-0">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={exportingJsonl}
+                  onClick={handleExportAuditJsonl}
+                  className="h-9 text-xs rounded-xl border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 mr-1.5" />
+                  {exportingJsonl ? 'Đang xuất...' : 'Xuất JSONL ẩn danh'}
+                </Button>
+                <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto rounded-xl bg-slate-100 dark:bg-slate-800 p-1 gap-1 shrink-0">
                 {(
                   [
                     { id: 'ALL', label: `Tất cả (${audits.length})` },
@@ -746,6 +788,7 @@ export const AiGovernancePanel: React.FC<AiGovernancePanelProps> = ({
                     {tab.label}
                   </button>
                 ))}
+                </div>
               </div>
             </div>
 
@@ -852,7 +895,7 @@ export const AiGovernancePanel: React.FC<AiGovernancePanelProps> = ({
 
                       {isPending ? (
                         <div className="flex flex-col md:flex-row items-stretch md:items-end justify-between gap-3 pt-1">
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1">
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 flex-1">
                             <div className="space-y-1">
                               <Label className="text-[11px] font-bold text-slate-500">Điểm hoàn lại (AP)</Label>
                               <Input
@@ -865,6 +908,23 @@ export const AiGovernancePanel: React.FC<AiGovernancePanelProps> = ({
                                 }
                                 className="h-10 sm:h-9 text-xs bg-white dark:bg-slate-900"
                               />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[11px] font-bold text-slate-500">Nhãn lỗi chuẩn hóa</Label>
+                              <select
+                                value={categoryByAudit[audit.id] || 'FALSE_POSITIVE'}
+                                onChange={e =>
+                                  setCategoryByAudit(prev => ({ ...prev, [audit.id]: e.target.value }))
+                                }
+                                className="w-full h-10 sm:h-9 px-2.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs bg-white dark:bg-slate-900"
+                              >
+                                <option value="FALSE_POSITIVE">Chấm oan (FALSE_POSITIVE)</option>
+                                <option value="PARTICLE_ERROR">Trợ từ (PARTICLE_ERROR)</option>
+                                <option value="CONJUGATION">Chia thể (CONJUGATION)</option>
+                                <option value="FALSE_FRIEND">Hán-Việt giả (FALSE_FRIEND)</option>
+                                <option value="POLITENESS">Lịch sự/văn phong (POLITENESS)</option>
+                                <option value="OTHER">Khác (OTHER)</option>
+                              </select>
                             </div>
                             <div className="sm:col-span-2 space-y-1">
                               <Label className="text-[11px] font-bold text-slate-500">Ghi chú phúc khảo của Admin</Label>
@@ -905,6 +965,8 @@ export const AiGovernancePanel: React.FC<AiGovernancePanelProps> = ({
                           <span>
                             Đã xử lý bởi <strong>{audit.resolvedBy || 'Admin'}</strong>
                             {audit.bonusPointsAwarded ? ` • Đã hoàn +${audit.bonusPointsAwarded} AP` : ''}
+                            {audit.errorCategory ? ` • Nhãn: ${audit.errorCategory}` : ''}
+                            {audit.modelVersion ? ` • Model: ${audit.modelVersion}` : ''}
                           </span>
                           {audit.adminNote && <span className="italic">Ghi chú: "{audit.adminNote}"</span>}
                         </div>

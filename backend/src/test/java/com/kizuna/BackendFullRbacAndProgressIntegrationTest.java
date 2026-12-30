@@ -269,15 +269,30 @@ public class BackendFullRbacAndProgressIntegrationTest {
     // =========================================================================
 
     @Test
-    @DisplayName("User SRS: Đánh giá nhớ thẻ chất lượng 4 -> tính toán SM-2 và cộng điểm")
+    @DisplayName("User SRS: Mặc định FSRS-5 (DSR) và vẫn hỗ trợ ghi đè SM-2 cho đối sánh")
     void userSrsReviewVerification() throws Exception {
-        SrsReviewRequest reviewReq = new SrsReviewRequest(4);
+        SrsReviewRequest fsrsReq = new SrsReviewRequest(4);
         mockMvc.perform(post("/api/v1/user/srs/vocab_001/review")
                         .header("Authorization", "Bearer " + userToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(reviewReq)))
+                        .content(objectMapper.writeValueAsString(fsrsReq)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.algorithm", is("FSRS5")))
+                .andExpect(jsonPath("$.data.repetitionLevel", is(1)))
+                .andExpect(jsonPath("$.data.intervalDays", is(3)))
+                .andExpect(jsonPath("$.data.stability", greaterThan(0.0)))
+                .andExpect(jsonPath("$.data.difficulty", greaterThan(0.0)));
+
+        SrsReviewRequest sm2Req = new SrsReviewRequest(4);
+        sm2Req.setAlgorithm("SM2");
+        mockMvc.perform(post("/api/v1/user/srs/vocab_002_sm2/review")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(sm2Req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.algorithm", is("SM2")))
                 .andExpect(jsonPath("$.data.repetitionLevel", is(1)))
                 .andExpect(jsonPath("$.data.intervalDays", is(1)));
     }

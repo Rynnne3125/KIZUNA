@@ -33,6 +33,8 @@ import { KanjiSection } from '../components/dashboard/KanjiSection';
 import { ReportsSection } from '../components/dashboard/ReportsSection';
 import { AnalyticsSection } from '../components/dashboard/AnalyticsSection';
 import { NotificationsSection } from '../components/dashboard/NotificationsSection';
+import { CommunityArenaSection } from '../components/CommunityArenaSection';
+import { PracticeLabAdminSection } from '../components/PracticeLabAdminSection';
 
 export type { BentoBoxProps } from '../components/dashboard/BentoBox';
 
@@ -355,6 +357,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       onOpenContentModal={openContentModal}
                     />
                   )}
+                  {activeMenu === 'arena' && <CommunityArenaSection milestones={milestones} />}
+                  {activeMenu === 'lab-content' && <PracticeLabAdminSection />}
                   {activeMenu === 'reports' && <ReportsSection users={users} contentStats={contentStats} />}
                   {activeMenu === 'users' && (
                     <UsersSection

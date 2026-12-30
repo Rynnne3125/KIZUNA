@@ -1,0 +1,4 @@
+KanjiVG stroke order data
+Copyright (C) 2009-2026 Ulrich Apel
+License: Creative Commons Attribution-Share Alike 3.0 (CC BY-SA 3.0)
+Source: https://github.com/KanjiVG/kanjivg

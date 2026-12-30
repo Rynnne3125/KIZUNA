@@ -13,6 +13,8 @@ public interface AiGovernanceService {
     Map<String, Object> runSandbox(AiSandboxRequest request);
     List<AiAuditEntry> getAuditQueue();
     AiAuditEntry resolveAudit(String auditId, String adminUsername, AiAuditResolveRequest request);
+    String exportResolvedAuditsAsJsonl();
+    int countResolvedAudits();
     Map<String, Object> getMetrics();
     Map<String, Object> getPlacementMonitor();
     AiRuntimeConfig getAiConfig();

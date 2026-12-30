@@ -12,6 +12,13 @@ public class AiAuditResolveRequest {
     private int bonusPoints = 25;
     private String adminNote;
 
+    @Pattern(
+            regexp = "^(PARTICLE_ERROR|CONJUGATION|FALSE_FRIEND|POLITENESS|FALSE_POSITIVE|OTHER)?$",
+            message = "errorCategory is invalid"
+    )
+    private String errorCategory;
+    private String modelVersion;
+
     public AiAuditResolveRequest() {}
 
     public AiAuditResolveRequest(String decision, int bonusPoints, String adminNote) {
@@ -28,4 +35,10 @@ public class AiAuditResolveRequest {
 
     public String getAdminNote() { return adminNote; }
     public void setAdminNote(String adminNote) { this.adminNote = adminNote; }
+
+    public String getErrorCategory() { return errorCategory; }
+    public void setErrorCategory(String errorCategory) { this.errorCategory = errorCategory; }
+
+    public String getModelVersion() { return modelVersion; }
+    public void setModelVersion(String modelVersion) { this.modelVersion = modelVersion; }
 }

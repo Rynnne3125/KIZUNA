@@ -12,12 +12,57 @@ services:
       - KIZUNA_SEED_DEMO_USERS=${KIZUNA_SEED_DEMO_USERS:-true}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - KIZUNA_GEMINI_MODEL=${KIZUNA_GEMINI_MODEL:-gemini-3.5-flash-lite}
+      - KIZUNA_GEMINI_ADVANCED_MODEL=${KIZUNA_GEMINI_ADVANCED_MODEL:-gemini-2.5-flash}
       - KIZUNA_AI_DAILY_LIMIT=${KIZUNA_AI_DAILY_LIMIT:-100}
-      - KIZUNA_SENSEI_QWEN_ENABLED=${KIZUNA_SENSEI_QWEN_ENABLED:-false}
-      - KIZUNA_SENSEI_OLLAMA_BASE_URL=${KIZUNA_SENSEI_OLLAMA_BASE_URL:-http://127.0.0.1:11434}
+      - KIZUNA_AI_PER_USER_DAILY_LIMIT=${KIZUNA_AI_PER_USER_DAILY_LIMIT:-25}
+      - KIZUNA_LOCAL_LLM_ENABLED=${KIZUNA_LOCAL_LLM_ENABLED:-false}
+      - KIZUNA_LOCAL_LLM_BASE_URL=${KIZUNA_LOCAL_LLM_BASE_URL:-http://llm:8081}
+      - KIZUNA_LOCAL_LLM_MODEL=${KIZUNA_LOCAL_LLM_MODEL:-qwen3-4b-q4_k_m}
+      - VOICEVOX_ENABLED=${VOICEVOX_ENABLED:-false}
+      - VOICEVOX_BASE_URL=${VOICEVOX_BASE_URL:-http://voicevox:50021}
+      - VOICEVOX_SPEAKER_FEMALE=${VOICEVOX_SPEAKER_FEMALE:-2}
+      - VOICEVOX_SPEAKER_MALE=${VOICEVOX_SPEAKER_MALE:-13}
+      - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
+      - ELEVENLABS_VOICE_ID=${ELEVENLABS_VOICE_ID:-EXAVITQu4vr4xnSDxMaL}
+      - ELEVENLABS_MODEL_ID=${ELEVENLABS_MODEL_ID:-eleven_flash_v2_5}
+      - ELEVENLABS_CACHE_DIR=/app/tts-cache
       - FIREBASE_VAPID_KEY=${FIREBASE_VAPID_KEY:-}
     volumes:
       - ./docs:/app/docs:ro
+      - tts-cache:/app/tts-cache
+    networks:
+      - kizuna-net
+
+  # Optional internal Docker LLM for offline demos / >=8GB RAM hosts (no Tailscale, OFF by default).
+  # Enable with: KIZUNA_LOCAL_LLM_ENABLED=true docker compose --profile local-llm up -d
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    container_name: kizuna-local-llm
+    profiles: ["local-llm"]
+    restart: unless-stopped
+    volumes:
+      - ./models:/models:ro
+    command:
+      - -m
+      - /models/${KIZUNA_LOCAL_LLM_FILE:-Qwen3-4B-Q4_K_M.gguf}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8081"
+      - --ctx-size
+      - "4096"
+    networks:
+      - kizuna-net
+
+  # Optional VOICEVOX Engine for native Japanese female/male TTS (requires >=2-4GB extra RAM).
+  # Enable with: VOICEVOX_ENABLED=true docker compose --profile voicevox up -d
+  voicevox:
+    image: voicevox/voicevox_engine:cpu-latest
+    container_name: kizuna-voicevox
+    profiles: ["voicevox"]
+    restart: unless-stopped
+    environment:
+      - VV_CPU_NUM_THREADS=1
     networks:
       - kizuna-net
 
@@ -25,8 +70,6 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-      args:
-        VITE_SENSEI_QWEN_ENABLED: ${KIZUNA_SENSEI_QWEN_ENABLED:-false}
     container_name: kizuna-frontend
     restart: always
     ports:
@@ -35,6 +78,9 @@ services:
       - backend
     networks:
       - kizuna-net
+
+volumes:
+  tts-cache:
 
 networks:
   kizuna-net:

@@ -12,6 +12,13 @@ public class UserSrsItem {
     private int failedCount = 0;
     private boolean isFailedQueue = false;
     private int lastReviewQuality = 0;
+    // FSRS-5 DSR parameters (backward-compatible defaults alongside SM-2 fields)
+    private String algorithm = "FSRS5";
+    private double difficulty = 0.0;
+    private double stability = 0.0;
+    private double retrievability = 0.0;
+    private int learningStep = 0;
+    private Long lastReviewAt;
 
     public UserSrsItem() {}
 
@@ -55,4 +62,22 @@ public class UserSrsItem {
 
     public int getLastReviewQuality() { return lastReviewQuality; }
     public void setLastReviewQuality(int lastReviewQuality) { this.lastReviewQuality = lastReviewQuality; }
+
+    public String getAlgorithm() { return algorithm; }
+    public void setAlgorithm(String algorithm) { this.algorithm = algorithm; }
+
+    public double getDifficulty() { return difficulty; }
+    public void setDifficulty(double difficulty) { this.difficulty = difficulty; }
+
+    public double getStability() { return stability; }
+    public void setStability(double stability) { this.stability = stability; }
+
+    public double getRetrievability() { return retrievability; }
+    public void setRetrievability(double retrievability) { this.retrievability = retrievability; }
+
+    public int getLearningStep() { return learningStep; }
+    public void setLearningStep(int learningStep) { this.learningStep = learningStep; }
+
+    public Long getLastReviewAt() { return lastReviewAt; }
+    public void setLastReviewAt(Long lastReviewAt) { this.lastReviewAt = lastReviewAt; }
 }

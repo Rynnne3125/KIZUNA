@@ -34,3 +34,15 @@ kizuna:
     app-id: ${ONESIGNAL_APP_ID:}
     rest-api-key: ${ONESIGNAL_REST_API_KEY:}
     api-url: ${ONESIGNAL_API_URL:https://api.onesignal.com/notifications}
+  tts:
+    voicevox:
+      enabled: ${VOICEVOX_ENABLED:false}
+      base-url: ${VOICEVOX_BASE_URL:http://127.0.0.1:50021}
+      speaker-female: ${VOICEVOX_SPEAKER_FEMALE:2}
+      speaker-male: ${VOICEVOX_SPEAKER_MALE:13}
+    elevenlabs:
+      api-key: ${ELEVENLABS_API_KEY:}
+      voice-id: ${ELEVENLABS_VOICE_ID:EXAVITQu4vr4xnSDxMaL}
+      model-id: ${ELEVENLABS_MODEL_ID:eleven_flash_v2_5}
+      cache-dir: ${ELEVENLABS_CACHE_DIR:tts-cache}
+      base-url: ${ELEVENLABS_BASE_URL:https://api.elevenlabs.io}

@@ -31,9 +31,18 @@ export const PLACEMENT_CONFIDENCE_LABELS = {
 
 const endpoint = import.meta.env.VITE_PLACEMENT_API_URL || '/api/v1/placement/assessment';
 
+function readBackendJwt(): string | null {
+  try {
+    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('kizuna_backend_jwt') : null;
+    return token && token.includes('.') ? token : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Call the backend placement endpoint with anonymized tier/skill summaries and candidate lessons.
- * Returns null cleanly when offline, unconfigured, or when the response fails whitelist checks.
+ * Returns null cleanly when offline, unauthenticated, unconfigured, or when the response fails whitelist checks.
  */
 export async function assessPlacement(
   levels: PlacementTierScore[],
@@ -42,10 +51,15 @@ export async function assessPlacement(
 ): Promise<PlacementAiAssessment | null> {
   if (!levels.length || !candidates.length || navigator.onLine === false) return null;
   try {
+    const jwt = readBackendJwt();
+    if (!jwt) return null;
     const response = await fetch(endpoint, {
       method: 'POST',
       credentials: 'omit',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${jwt}`
+      },
       body: JSON.stringify({ levels, candidates, answers }),
       signal: AbortSignal.timeout(17000)
     });

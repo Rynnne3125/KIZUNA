@@ -30,6 +30,9 @@ dependencies {
     // Firebase Admin SDK & Google Cloud Firestore
     implementation 'com.google.firebase:firebase-admin:9.4.3'
 
+    // Japanese morphological analyzer (pure Java, offline-ready lemma & POS extraction)
+    implementation 'com.atilika.kuromoji:kuromoji-ipadic:0.9.0'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

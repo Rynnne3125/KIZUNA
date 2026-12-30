@@ -10,7 +10,7 @@ import { UserNotificationBell } from './UserNotificationBell';
 import { isNativeApp } from '../utils/platform';
 import { kizunaService } from '../services/kizunaService';
 
-export type UserNavTab = 'home' | 'vocab' | 'grammar' | 'kanji' | 'roadmap' | 'library' | 'exam' | 'profile' | 'admin' | 'login';
+export type UserNavTab = 'home' | 'vocab' | 'grammar' | 'kanji' | 'roadmap' | 'library' | 'exam' | 'lab' | 'profile' | 'admin' | 'login';
 
 interface UserNavbarProps {
   activeTab: UserNavTab;
@@ -62,6 +62,7 @@ export const UserNavbar: React.FC<UserNavbarProps> = ({
     { id: 'roadmap', label: 'Lộ trình', icon: <Map className="w-5 h-5" /> },
     { id: 'library', label: 'Thư viện', icon: <Film className="w-5 h-5" /> },
     { id: 'exam', label: 'Ôn thi JLPT', icon: <Target className="w-5 h-5" />, badge: `${examsCount} Đề` },
+    { id: 'lab', label: 'Góc luyện tập', icon: <Sparkles className="w-5 h-5" />, badge: 'Mới' },
     { id: 'profile', label: 'Cá nhân', icon: <UserCheck className="w-5 h-5" /> },
   ];
 

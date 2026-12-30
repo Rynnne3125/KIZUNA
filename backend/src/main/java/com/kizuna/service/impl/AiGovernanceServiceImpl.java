@@ -1,5 +1,6 @@
 package com.kizuna.service.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kizuna.dto.request.AiAuditResolveRequest;
 import com.kizuna.dto.request.AiConfigUpdateRequest;
 import com.kizuna.dto.request.AiSandboxRequest;
@@ -11,6 +12,9 @@ import com.kizuna.service.AiGovernanceService;
 import com.kizuna.service.AiRuntimeService;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.*;
 
 @Service
@@ -25,6 +29,7 @@ public class AiGovernanceServiceImpl implements AiGovernanceService {
     private final UserSrsRepository userSrsRepository;
     private final AiRuntimeService aiRuntimeService;
     private final AdminActivityLogRepository activityLogRepository;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public AiGovernanceServiceImpl(AiAuditRepository aiAuditRepository,
                                    UserRepository userRepository,
@@ -88,6 +93,14 @@ public class AiGovernanceServiceImpl implements AiGovernanceService {
 
         entry.setStatus(normalizedStatus);
         entry.setAdminNote(request.getAdminNote());
+        if (request.getErrorCategory() != null && !request.getErrorCategory().isBlank()) {
+            entry.setErrorCategory(request.getErrorCategory().trim().toUpperCase(Locale.ROOT));
+        }
+        if (request.getModelVersion() != null && !request.getModelVersion().isBlank()) {
+            entry.setModelVersion(request.getModelVersion().trim());
+        } else if (entry.getModelVersion() == null || entry.getModelVersion().isBlank()) {
+            entry.setModelVersion(aiRuntimeService.getConfig().getModel());
+        }
         entry.setResolvedBy(adminUsername);
         entry.setResolvedAt(System.currentTimeMillis());
 
@@ -134,11 +147,84 @@ public class AiGovernanceServiceImpl implements AiGovernanceService {
     }
 
     @Override
+    public int countResolvedAudits() {
+        return (int) aiAuditRepository.findAll().stream()
+                .filter(a -> {
+                    String st = a.getStatus() == null ? "" : a.getStatus().toUpperCase(Locale.ROOT);
+                    return "APPROVED".equals(st) || "REJECTED".equals(st);
+                })
+                .count();
+    }
+
+    @Override
+    public String exportResolvedAuditsAsJsonl() {
+        List<AiAuditEntry> resolved = aiAuditRepository.findAll().stream()
+                .filter(a -> {
+                    String st = a.getStatus() == null ? "" : a.getStatus().toUpperCase(Locale.ROOT);
+                    return "APPROVED".equals(st) || "REJECTED".equals(st);
+                })
+                .toList();
+
+        StringBuilder sb = new StringBuilder();
+        for (AiAuditEntry entry : resolved) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", entry.getId());
+            row.put("pseudoUserHash", sha256Short(entry.getUserId() != null ? entry.getUserId() : "unknown"));
+            row.put("milestoneId", entry.getMilestoneId() != null ? entry.getMilestoneId() : "");
+            row.put("promptText", stripPotentialEmail(entry.getPromptText()));
+            row.put("studentInput", stripPotentialEmail(entry.getStudentInput()));
+            row.put("aiScore", entry.getAiScore());
+            row.put("aiFeedback", stripPotentialEmail(entry.getAiFeedback()));
+            row.put("studentReason", stripPotentialEmail(entry.getStudentReason()));
+            row.put("adminDecision", entry.getStatus() != null ? entry.getStatus().toUpperCase(Locale.ROOT) : "");
+            row.put("errorCategory", entry.getErrorCategory() != null && !entry.getErrorCategory().isBlank()
+                    ? entry.getErrorCategory()
+                    : ("APPROVED".equalsIgnoreCase(entry.getStatus()) ? "FALSE_POSITIVE" : "OTHER"));
+            row.put("modelVersion", entry.getModelVersion() != null && !entry.getModelVersion().isBlank()
+                    ? entry.getModelVersion()
+                    : aiRuntimeService.getConfig().getModel());
+            row.put("adminNote", stripPotentialEmail(entry.getAdminNote()));
+            row.put("bonusPointsAwarded", entry.getBonusPointsAwarded());
+            row.put("submittedAt", entry.getSubmittedAt() != null ? entry.getSubmittedAt() : "");
+            row.put("resolvedAt", entry.getResolvedAt() != null ? Instant.ofEpochMilli(entry.getResolvedAt()).toString() : "");
+            try {
+                sb.append(objectMapper.writeValueAsString(row)).append('\n');
+            } catch (Exception ignored) {
+                // Skip malformed entry without breaking the dataset stream
+            }
+        }
+        return sb.toString();
+    }
+
+    private String sha256Short(String raw) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(("kizuna-hitl:" + raw).getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < 8; i++) {
+                hex.append(String.format("%02x", digest[i]));
+            }
+            return "anon_" + hex;
+        } catch (Exception e) {
+            return "anon_hash";
+        }
+    }
+
+    private String stripPotentialEmail(String text) {
+        if (text == null || text.isBlank()) return "";
+        return text.replaceAll("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[redacted-email]");
+    }
+
+    @Override
     public Map<String, Object> getMetrics() {
         Map<String, Object> snap = aiRuntimeService.getQuotaAndMonitorSnapshot();
         Map<String, Object> metrics = new LinkedHashMap<>(snap);
         metrics.put("totalCallsLast7Days", snap.getOrDefault("totalRecordedCalls", 0));
-        metrics.put("estimatedTokensConsumed", ((Number) snap.getOrDefault("totalRecordedCalls", 0)).longValue() * 240L);
+        long tokensToday = ((Number) snap.getOrDefault("tokensToday", 0L)).longValue();
+        long recordedTokens = aiRuntimeService.getRecentEvents(300).stream()
+                .mapToLong(e -> e.getTotalTokens() > 0 ? e.getTotalTokens() : 0L)
+                .sum();
+        metrics.put("estimatedTokensConsumed", Math.max(tokensToday, recordedTokens));
         return metrics;
     }
 

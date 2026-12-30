@@ -4,6 +4,7 @@ import com.kizuna.common.ApiResponse;
 import com.kizuna.dto.request.AiAppealCreateRequest;
 import com.kizuna.dto.request.AiExamExplainRequest;
 import com.kizuna.dto.request.AiLessonChallengeRequest;
+import com.kizuna.dto.request.AiRoleplayTurnRequest;
 import com.kizuna.dto.request.AiSenseiEvaluateRequest;
 import com.kizuna.dto.request.DailyQuestGenerateRequest;
 import com.kizuna.model.AiAuditEntry;
@@ -15,6 +16,7 @@ import com.kizuna.repository.SystemSettingsRepository;
 import com.kizuna.security.UserPrincipal;
 import com.kizuna.service.AiDailyQuestService;
 import com.kizuna.service.AiRuntimeService;
+import com.kizuna.service.RoleplaySessionService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,17 +31,20 @@ import java.util.Map;
 public class AiSenseiController {
 
     private final AiRuntimeService aiRuntimeService;
+    private final RoleplaySessionService roleplaySessionService;
     private final AiDailyQuestService aiDailyQuestService;
     private final AiAuditRepository aiAuditRepository;
     private final CurriculumRepository curriculumRepository;
     private final SystemSettingsRepository systemSettingsRepository;
 
     public AiSenseiController(AiRuntimeService aiRuntimeService,
+                              RoleplaySessionService roleplaySessionService,
                               AiDailyQuestService aiDailyQuestService,
                               AiAuditRepository aiAuditRepository,
                               CurriculumRepository curriculumRepository,
                               SystemSettingsRepository systemSettingsRepository) {
         this.aiRuntimeService = aiRuntimeService;
+        this.roleplaySessionService = roleplaySessionService;
         this.aiDailyQuestService = aiDailyQuestService;
         this.aiAuditRepository = aiAuditRepository;
         this.curriculumRepository = curriculumRepository;
@@ -59,7 +64,7 @@ public class AiSenseiController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> generateDailyQuest(
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody DailyQuestGenerateRequest request) {
-        if ((request.getUserId() == null || request.getUserId().isBlank()) && principal != null) {
+        if (principal != null) {
             request.setUserId(principal.getId());
         }
         Map<String, Object> bundle = aiDailyQuestService.generateOrGetDailyQuests(request);
@@ -71,6 +76,7 @@ public class AiSenseiController {
      */
     @PostMapping("/sensei/evaluate")
     public ResponseEntity<ApiResponse<Map<String, Object>>> evaluateSentence(
+            @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody AiSenseiEvaluateRequest request) {
         if (!isAiSenseiActive()) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
@@ -99,8 +105,38 @@ public class AiSenseiController {
             }
         }
 
-        Map<String, Object> evaluation = aiRuntimeService.evaluateSenseiSentence(request, null);
+        String userId = principal != null ? principal.getId() : null;
+        Map<String, Object> evaluation = aiRuntimeService.evaluateSenseiSentence(request, null, userId);
         return ResponseEntity.ok(ApiResponse.success("AI Sensei đã hoàn tất chấm bài viết", evaluation));
+    }
+
+    /**
+     * Multi-turn stateful roleplay (Quest 4 Beta): tracks completed communication goals across up to 6 turns
+     * and responds dynamically to what the learner wrote.
+     */
+    @PostMapping("/sensei/roleplay-turn")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> processRoleplayTurn(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody AiRoleplayTurnRequest request) {
+        if (!isAiSenseiActive()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ApiResponse.error("Tính năng AI Sensei Quest 4 hiện đang tạm tắt bởi Quản trị viên."));
+        }
+        if (request.getMilestoneId() != null && !request.getMilestoneId().isBlank()) {
+            if (request.getWhitelistVocabulary() == null || request.getWhitelistVocabulary().isEmpty()) {
+                List<String> vocabTerms = curriculumRepository.getVocabularyByMilestoneId(request.getMilestoneId())
+                        .stream().map(VocabularyItem::getTerm).filter(t -> t != null && !t.isBlank()).limit(40).toList();
+                request.setWhitelistVocabulary(vocabTerms);
+            }
+            if (request.getWhitelistGrammar() == null || request.getWhitelistGrammar().isEmpty()) {
+                List<String> grammarPatterns = curriculumRepository.getGrammarByMilestoneId(request.getMilestoneId())
+                        .stream().map(GrammarItem::getPattern).filter(p -> p != null && !p.isBlank()).limit(15).toList();
+                request.setWhitelistGrammar(grammarPatterns);
+            }
+        }
+        String userId = principal != null ? principal.getId() : null;
+        Map<String, Object> turnResult = roleplaySessionService.processTurn(request, userId);
+        return ResponseEntity.ok(ApiResponse.success("Đã phản hồi lượt hội thoại đa lượt", turnResult));
     }
 
     /**
@@ -109,9 +145,11 @@ public class AiSenseiController {
      */
     @PostMapping("/exam/explain")
     public ResponseEntity<ApiResponse<Map<String, Object>>> explainExamQuestion(
+            @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody AiExamExplainRequest request) {
         try {
-            Map<String, Object> detail = aiRuntimeService.explainExamQuestion(request);
+            String userId = principal != null ? principal.getId() : null;
+            Map<String, Object> detail = aiRuntimeService.explainExamQuestion(request, userId);
             return ResponseEntity.ok(ApiResponse.success("Đã tạo giải thích & phân tích chi tiết", detail));
         } catch (org.springframework.web.server.ResponseStatusException rse) {
             return ResponseEntity.status(rse.getStatusCode())
@@ -125,9 +163,11 @@ public class AiSenseiController {
      */
     @PostMapping("/lesson-challenge")
     public ResponseEntity<ApiResponse<Map<String, Object>>> generateLessonChallenge(
+            @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody AiLessonChallengeRequest request) {
         try {
-            Map<String, Object> challenge = aiRuntimeService.generateLessonChallenge(request);
+            String userId = principal != null ? principal.getId() : null;
+            Map<String, Object> challenge = aiRuntimeService.generateLessonChallenge(request, userId);
             return ResponseEntity.ok(ApiResponse.success("Đã tạo bộ câu hỏi A.I. Challenge thành công", challenge));
         } catch (org.springframework.web.server.ResponseStatusException rse) {
             return ResponseEntity.status(rse.getStatusCode())
@@ -168,6 +208,9 @@ public class AiSenseiController {
         }
         if (request.getQuestTitle() != null && !request.getQuestTitle().isBlank()) {
             entry.setQuestTitle(request.getQuestTitle());
+        }
+        if (request.getModelVersion() != null && !request.getModelVersion().isBlank()) {
+            entry.setModelVersion(request.getModelVersion().trim());
         }
 
         AiAuditEntry saved = aiAuditRepository.save(entry);

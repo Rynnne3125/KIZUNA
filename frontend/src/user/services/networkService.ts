@@ -41,6 +41,7 @@ class NetworkService {
   private simulatedType: ConnectionType | null = null;
   private lastProbeTime = 0;
   private lastProbeResult: NetworkProbeResult = { ok: true, latencyMs: 0 };
+  private inFlightProbe: Promise<NetworkProbeResult> | null = null;
   private consecutiveProbeFailures = 0;
   private lastStatus: ExtendedNetworkStatus = {
     connected: typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -87,42 +88,56 @@ class NetworkService {
     if (!force && now - this.lastProbeTime < 1500) {
       return this.lastProbeResult;
     }
-    this.lastProbeTime = now;
+    if (this.inFlightProbe) {
+      return this.inFlightProbe;
+    }
 
-    const tryHead = async (path: string, timeoutMs: number): Promise<NetworkProbeResult> => {
-      const start = Date.now();
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        const probeUrl = `${window.location.origin}${path}?_t=${Date.now()}`;
-        const response = await fetch(probeUrl, {
-          method: 'HEAD',
-          cache: 'no-store',
-          signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-        const latencyMs = Date.now() - start;
-        const ok = response.ok || response.status === 304;
-        return { ok, latencyMs };
-      } catch {
-        clearTimeout(timeoutId);
-        return { ok: false, latencyMs: Date.now() - start };
+    const runProbe = async (): Promise<NetworkProbeResult> => {
+      const tryGet = async (path: string, timeoutMs: number): Promise<NetworkProbeResult> => {
+        const start = Date.now();
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const probeUrl = `${window.location.origin}${path}?_t=${Date.now()}`;
+          // Use GET and drain the tiny static JSON body so Chromium/Vite never flags aborted HEAD streams.
+          const response = await fetch(probeUrl, {
+            method: 'GET',
+            cache: 'no-store',
+            signal: controller.signal
+          });
+          if (response.body) {
+            await response.text().catch(() => '');
+          }
+          clearTimeout(timeoutId);
+          const latencyMs = Date.now() - start;
+          const ok = response.ok || response.status === 304;
+          return { ok, latencyMs };
+        } catch {
+          clearTimeout(timeoutId);
+          return { ok: false, latencyMs: Date.now() - start };
+        }
+      };
+
+      let result = await tryGet('/version.json', PROBE_TIMEOUT_MS);
+      if (!result.ok && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        result = await tryGet('/manifest.json', FALLBACK_PROBE_TIMEOUT_MS);
       }
+
+      if (result.ok) {
+        this.consecutiveProbeFailures = 0;
+      } else {
+        this.consecutiveProbeFailures += 1;
+      }
+
+      this.lastProbeTime = Date.now();
+      this.lastProbeResult = result;
+      return result;
     };
 
-    let result = await tryHead('/manifest.json', PROBE_TIMEOUT_MS);
-    if (!result.ok && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-      result = await tryHead('/version.json', FALLBACK_PROBE_TIMEOUT_MS);
-    }
-
-    if (result.ok) {
-      this.consecutiveProbeFailures = 0;
-    } else {
-      this.consecutiveProbeFailures += 1;
-    }
-
-    this.lastProbeResult = result;
-    return result;
+    this.inFlightProbe = runProbe().finally(() => {
+      this.inFlightProbe = null;
+    });
+    return this.inFlightProbe;
   }
 
   public async probeInternet(force = false): Promise<boolean> {

@@ -88,5 +88,5 @@ maestro test mobile-e2e/
 3. **Architecture Documentation:** [03_DATABASE_ARCHITECTURE_AND_ERD.md](docs/03_DATABASE_ARCHITECTURE_AND_ERD.md), [04_SYSTEM_ARCHITECTURE_AND_API_SPECS.md](docs/04_SYSTEM_ARCHITECTURE_AND_API_SPECS.md), [ADR-0001](docs/adr/0001-hybrid-architecture-and-ai-guardrails.md)
 4. **API Documentation:** [openapi.yaml](docs/api/openapi.yaml)
 5. **User Documentation:** [USER_GUIDE.md](docs/USER_GUIDE.md)
-6. **Knowledge Transfer:** [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), [06_PROJECT_DEVELOPMENT_TRACKER.md](docs/06_PROJECT_DEVELOPMENT_TRACKER.md)
+6. **Knowledge Transfer:** [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), [06_PROJECT_DEVELOPMENT_TRACKER.md](docs/06_PROJECT_DEVELOPMENT_TRACKER.md), [07_AI_UPGRADE_AND_CONTEST_ROADMAP.md](docs/07_AI_UPGRADE_AND_CONTEST_ROADMAP.md)
 7. **Verification & Capstone Reports:** [REPORT_3_AI_OFFLINE_SYNC_TEST.md](docs/Báo%20cáo/REPORT_3_AI_OFFLINE_SYNC_TEST.md), [REPORT_4_FINAL_CAPSTONE_REPORT.md](docs/Báo%20cáo/REPORT_4_FINAL_CAPSTONE_REPORT.md)

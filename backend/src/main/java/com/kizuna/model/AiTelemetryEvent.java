@@ -14,12 +14,22 @@ public class AiTelemetryEvent {
     private String status; // SUCCESS, RATE_LIMITED, FALLBACK, ERROR
     private int httpStatus;
     private long timestamp;
+    private int totalTokens;
+    private boolean tokensEstimated;
 
     public AiTelemetryEvent() {}
 
     public AiTelemetryEvent(String id, String type, String model, String confidence,
                             String milestoneId, String assignedLevel, long latencyMs,
                             String status, int httpStatus, long timestamp) {
+        this(id, type, model, confidence, milestoneId, assignedLevel, latencyMs,
+                status, httpStatus, timestamp, 0, false);
+    }
+
+    public AiTelemetryEvent(String id, String type, String model, String confidence,
+                            String milestoneId, String assignedLevel, long latencyMs,
+                            String status, int httpStatus, long timestamp,
+                            int totalTokens, boolean tokensEstimated) {
         this.id = id;
         this.type = type;
         this.model = model;
@@ -30,6 +40,8 @@ public class AiTelemetryEvent {
         this.status = status;
         this.httpStatus = httpStatus;
         this.timestamp = timestamp;
+        this.totalTokens = Math.max(0, totalTokens);
+        this.tokensEstimated = tokensEstimated;
     }
 
     public String getId() { return id; }
@@ -61,4 +73,10 @@ public class AiTelemetryEvent {
 
     public long getTimestamp() { return timestamp; }
     public void setTimestamp(long timestamp) { this.timestamp = timestamp; }
+
+    public int getTotalTokens() { return totalTokens; }
+    public void setTotalTokens(int totalTokens) { this.totalTokens = Math.max(0, totalTokens); }
+
+    public boolean isTokensEstimated() { return tokensEstimated; }
+    public void setTokensEstimated(boolean tokensEstimated) { this.tokensEstimated = tokensEstimated; }
 }

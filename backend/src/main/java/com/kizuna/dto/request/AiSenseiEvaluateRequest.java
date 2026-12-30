@@ -7,8 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class AiSenseiEvaluateRequest {
-    public enum Provider { GEMINI, QWEN }
-    private Provider provider = Provider.QWEN;
+    public enum Provider { AUTO, GEMINI, GEMINI_PRO, LOCAL_LLM }
+    private Provider provider = Provider.AUTO;
 
     public Provider getProvider() { return provider; }
     public void setProvider(Provider provider) { this.provider = provider; }

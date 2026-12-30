@@ -227,7 +227,8 @@ paths:
   /api/v1/placement/assessment:
     post:
       tags: [AI]
-      summary: AI diagnostic placement recommendation via Gemini
+      security: [{ bearerAuth: [] }]
+      summary: AI diagnostic placement recommendation via Gemini (binary grading computed in Java)
       requestBody:
         required: true
         content:
@@ -236,14 +237,17 @@ paths:
               $ref: '#/components/schemas/PlacementAssessmentRequest'
       responses:
         '200':
-          description: Milestone recommendation with confidence and latency
+          description: Milestone recommendation with confidence, latency, and Java-computed grades
+        '401':
+          description: Missing or invalid JWT bearer token
         '429':
-          description: Daily AI quota or concurrency limit exceeded
+          description: Daily AI quota (per-user or global) or concurrency limit exceeded
         '503':
           description: Gemini API key not configured
   /api/v1/ai/sensei/evaluate:
     post:
       tags: [AI]
+      security: [{ bearerAuth: [] }]
       summary: Evaluate learner Japanese sentence against milestone whitelist
       requestBody:
         required: true
@@ -253,23 +257,43 @@ paths:
               $ref: '#/components/schemas/AiSenseiEvaluateRequest'
       responses:
         '200':
-          description: Evaluation score, particle errors, and feedback
+          description: Evaluation score, particle errors, evaluationEngine, and feedback
+        '401':
+          description: Missing or invalid JWT bearer token
+  /api/v1/ai/sensei/roleplay-turn:
+    post:
+      tags: [AI]
+      security: [{ bearerAuth: [] }]
+      summary: Process one conversational turn in multi-turn stateful roleplay (Quest 4 Beta)
+      responses:
+        '200':
+          description: Dynamic partner reply, updated goals, turn score, and finalSummary when completed
+        '401':
+          description: Missing or invalid JWT bearer token
+        '503':
+          description: AI Sensei disabled by system settings
   /api/v1/ai/appeals:
     post:
       tags: [AI]
+      security: [{ bearerAuth: [] }]
       summary: Submit learner appeal for human admin review
       responses:
         '201':
           description: Appeal created with PENDING status
+        '401':
+          description: Missing or invalid JWT bearer token
   /api/v1/ai/lesson-challenge:
     post:
       tags: [AI]
+      security: [{ bearerAuth: [] }]
       summary: Generate customizable 8-20 multiple-choice A.I. Challenge quiz from Vocabulary or Grammar lesson via Gemini JSON schema
       responses:
         '200':
           description: Generated A.I. Challenge bundle (reading passage + 8-20 MCQs with explanations)
         '400':
           description: Validation error (questionCount outside 8-20 or empty lesson items)
+        '401':
+          description: Missing or invalid JWT bearer token
   /api/v1/curriculum/stages:
     get:
       tags: [Curriculum]
@@ -601,6 +625,16 @@ paths:
       summary: List learner AI grading appeals (ROLE_ADMIN)
       responses:
         '200': { description: OK }
+  /api/v1/admin/ai/audit-queue/export-jsonl:
+    get:
+      tags: [Admin AI]
+      security: [{ bearerAuth: [] }]
+      summary: Export PII-stripped JSONL dataset of resolved AI grading appeals (ROLE_ADMIN)
+      responses:
+        '200':
+          description: NDJSON/JSONL stream containing anonymized resolved audits
+        '401': { description: Missing or invalid JWT }
+        '403': { description: Requires ROLE_ADMIN }
   /api/v1/admin/ai/audit-queue/{id}/resolve:
     post:
       tags: [Admin AI]
@@ -613,6 +647,182 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: Resolved }
+  /api/v1/admin/arena/sets:
+    get:
+      tags: [Admin Arena]
+      security: [{ bearerAuth: [] }]
+      summary: List all community review sets (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Admin Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Create whitelist-controlled community review set (ROLE_ADMIN)
+      responses:
+        '201': { description: Created }
+  /api/v1/admin/arena/whitelist-options:
+    get:
+      tags: [Admin Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Browse vocabulary, kanji, and grammar whitelist items by milestone/level (ROLE_ADMIN)
+      responses:
+        '200': { description: OK }
+  /api/v1/admin/arena/sets/{id}:
+    put:
+      tags: [Admin Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Update community review set (ROLE_ADMIN)
+      responses:
+        '200': { description: Updated }
+    delete:
+      tags: [Admin Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Delete community review set (ROLE_ADMIN)
+      responses:
+        '200': { description: Deleted }
+  /api/v1/arena/sets:
+    get:
+      tags: [Community Arena]
+      security: [{ bearerAuth: [] }]
+      summary: List published community review sets with open waiting room counts
+      responses:
+        '200': { description: OK }
+  /api/v1/arena/rooms:
+    get:
+      tags: [Community Arena]
+      security: [{ bearerAuth: [] }]
+      summary: List active waiting/playing community review rooms
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Community Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Open a new room for a published set (creator becomes host)
+      responses:
+        '201': { description: Created }
+  /api/v1/arena/rooms/join:
+    post:
+      tags: [Community Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Join a waiting room by 6-character code
+      responses:
+        '200': { description: Joined }
+  /api/v1/arena/rooms/{roomId}:
+    get:
+      tags: [Community Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Poll live room state, leaderboard, current question (without answer key), and final errorAnalysis
+      responses:
+        '200': { description: OK }
+    delete:
+      tags: [Community Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Close and remove room (host only)
+      responses:
+        '200': { description: Closed }
+        '403': { description: Host only }
+  /api/v1/arena/rooms/{roomId}/finish:
+    post:
+      tags: [Community Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Force-finish active review room and freeze final rankings (host only)
+      responses:
+        '200': { description: Finished }
+        '403': { description: Host only }
+  /api/v1/arena/rooms/{roomId}/ready:
+    post:
+      tags: [Community Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Toggle caller ready state in lobby
+      responses:
+        '200': { description: Updated }
+  /api/v1/arena/rooms/{roomId}/start:
+    post:
+      tags: [Community Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Start review room once all participants are ready (host only)
+      responses:
+        '200': { description: Started }
+        '403': { description: Host only }
+  /api/v1/arena/rooms/{roomId}/answer:
+    post:
+      tags: [Community Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Submit answer and receive authoritative score, streak bonus, and explanation
+      responses:
+        '200': { description: Graded }
+  /api/v1/arena/rooms/{roomId}/save-weak-to-srs:
+    post:
+      tags: [Community Arena]
+      security: [{ bearerAuth: [] }]
+      summary: Push missed room items straight into caller FSRS-5 review queue
+      responses:
+        '200': { description: Synced }
+  /api/v1/knowledge-graph/priority:
+    get:
+      tags: [Innovation Lab]
+      security: [{ bearerAuth: [] }]
+      summary: Rank highest-impact Kanji nodes combining curriculum fan-out with FSRS-5 retrievability
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, default: 8 } }
+      responses:
+        '200': { description: Priority nodes returned }
+  /api/v1/ai/protege/challenge:
+    post:
+      tags: [Innovation Lab]
+      security: [{ bearerAuth: [] }]
+      summary: Generate an AI peer Japanese sentence containing intentional VN-L1 errors
+      responses:
+        '200': { description: Challenge returned }
+  /api/v1/ai/protege/audit:
+    post:
+      tags: [Innovation Lab]
+      security: [{ bearerAuth: [] }]
+      summary: Audit learner correction and Vietnamese explanation via Kuromoji rubric
+      responses:
+        '200': { description: Audit result returned }
+  /api/v1/immersion/analyze:
+    post:
+      tags: [Innovation Lab]
+      security: [{ bearerAuth: [] }]
+      summary: Tokenize Japanese text with Kuromoji and classify tokens as KNOWN, I_PLUS_ONE, ADVANCED, or FUNCTIONAL
+      responses:
+        '200': { description: Annotated tokens returned }
+  /api/v1/immersion/save-word:
+    post:
+      tags: [Innovation Lab]
+      security: [{ bearerAuth: [] }]
+      summary: Save an i+1 immersion token straight into caller FSRS-5 queue
+      responses:
+        '200': { description: Saved to SRS }
+  /api/v1/tts/ja:
+    get:
+      tags: [Audio & TTS]
+      security: [{ bearerAuth: [] }]
+      summary: Synthesize or serve cached Japanese pronunciation (VOICEVOX primary female/male, ElevenLabs secondary, Google Translate TTS fallback)
+      parameters:
+        - { in: query, name: text, required: true, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: speaker, required: false, schema: { type: string, enum: [female, male], default: female } }
+      responses:
+        '200':
+          description: Audio stream (audio/wav for VOICEVOX, audio/mpeg for fallback) with X-TTS-Provider response header
+          headers:
+            X-TTS-Provider:
+              schema: { type: string, enum: [voicevox, voicevox-cache, elevenlabs, elevenlabs-cache, google-translate-fallback, google-translate-cache] }
+          content:
+            audio/wav:
+              schema: { type: string, format: binary }
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        '400': { description: Blank text parameter }
+        '502': { description: All upstream TTS providers unavailable }
+  /api/v1/tts/status:
+    get:
+      tags: [Audio & TTS]
+      security: [{ bearerAuth: [] }]
+      summary: Return active TTS provider, VOICEVOX speaker IDs, ElevenLabs configuration flag, cache stats, and cooldowns (never exposes secrets)
+      responses:
+        '200': { description: TTS status returned }
   /api/v1/admin/anti-cheat/anomalies:
     get:
       tags: [Admin Operations]

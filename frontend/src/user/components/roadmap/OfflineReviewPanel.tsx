@@ -13,6 +13,7 @@ interface Props {
 
 export function OfflineReviewPanel({ userId, visible, lessons, stages, onOpenLesson }: Props) {
   const [lessonId, setLessonId] = useState<string>();
+  const [matchedTerms, setMatchedTerms] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
   const mistakes = readReviewMistakes(userId);
   const history = JSON.stringify(mistakes);
@@ -24,14 +25,18 @@ export function OfflineReviewPanel({ userId, visible, lessons, stages, onOpenLes
   useEffect(() => {
     const savedMistakes = readReviewMistakes(userId);
     setLessonId(undefined);
+    setMatchedTerms([]);
     setFailed(false);
     if (srsLesson || !savedMistakes?.length || !lessons.length) return;
 
     let cancelled = false;
     void import('../../services/offlineReviewModel')
-      .then(({ recommendOfflineReview }) => recommendOfflineReview(savedMistakes, lessons))
+      .then(({ rankOfflineReview }) => rankOfflineReview(savedMistakes, lessons))
       .then(([suggestion]) => {
-        if (!cancelled) setLessonId(suggestion?.id);
+        if (!cancelled) {
+          setLessonId(suggestion?.lesson.id);
+          setMatchedTerms(suggestion?.matchedTerms ?? []);
+        }
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -52,12 +57,13 @@ export function OfflineReviewPanel({ userId, visible, lessons, stages, onOpenLes
           <p className="mt-2 text-sm font-bold text-slate-900 dark:text-white" aria-live="polite">
             {stage.jlptLevel ?? stage.jlpt_level} · Chặng {stage.orderIndex ?? stage.order_index} · {lesson.title}
             {srsLesson && ` · ${round?.cardsToReview?.length} thẻ cần ôn`}
+            {!srsLesson && matchedTerms.length > 0 && ` · Khớp: ${matchedTerms.join(', ')}`}
           </p>
         ) : (
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300" role="status">
             {!mistakes?.length ? 'Chưa có câu sai đã lưu trên thiết bị này.'
               : !lessons.length ? 'Chưa có bài đã mở khóa để ôn.'
-                : failed ? 'Model chưa sẵn sàng. Hãy mở Lộ trình khi có kết nối để chuẩn bị bài ôn.'
+                : failed ? 'Không thể gợi ý bài ôn lúc này.'
                   : 'Đang tìm bài cần ôn…'}
           </p>
         )}

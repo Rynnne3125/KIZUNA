@@ -10,6 +10,8 @@ import com.kizuna.repository.SystemSettingsRepository;
 import com.kizuna.security.UserPrincipal;
 import com.kizuna.service.AiGovernanceService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -57,6 +59,18 @@ public class AdminAiController {
         String adminUser = principal != null ? principal.getUsername() : "admin";
         AiAuditEntry resolved = aiGovernanceService.resolveAudit(id, adminUser, request);
         return ResponseEntity.ok(ApiResponse.success("Xử lý khiếu nại AI thành công (" + resolved.getStatus() + ")", resolved));
+    }
+
+    // 3b. Xuất tập dữ liệu JSONL đã ẩn danh PII (chỉ các bản ghi Admin đã duyệt/từ chối)
+    @GetMapping(value = "/ai/audit-queue/export-jsonl", produces = "application/x-ndjson; charset=UTF-8")
+    public ResponseEntity<String> exportResolvedAuditsJsonl() {
+        String jsonl = aiGovernanceService.exportResolvedAuditsAsJsonl();
+        int count = aiGovernanceService.countResolvedAudits();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"kizuna_ai_audit_dataset.jsonl\"")
+                .header("X-Export-Count", String.valueOf(count))
+                .contentType(MediaType.parseMediaType("application/x-ndjson; charset=UTF-8"))
+                .body(jsonl);
     }
 
     // 4. Giám sát Token & Latency Metrics
