@@ -102,7 +102,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/ai/protege/**").authenticated()
                         .requestMatchers("/api/v1/immersion/**").authenticated()
                         .requestMatchers("/api/v1/lab/**").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/tts/ja", "/api/v1/tts/status").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/tts/ja").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/tts/status").authenticated()
 
                         // Role-based authorization
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")

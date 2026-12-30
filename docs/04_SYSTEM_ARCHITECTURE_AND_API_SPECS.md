@@ -169,5 +169,5 @@ Hệ thống tích hợp Google Gemini API phục vụ chẩn đoán năng lực
 ### 4.7. Phân Hệ Âm Thanh & Phát Âm Tiếng Nhật (TTS Proxy)
 | Method | Endpoint | Quyền hạn | Mô tả chức năng |
 | :---: | :--- | :---: | :--- |
-| `GET` | `/api/v1/tts/ja?text=...&speaker=female\|male` | `USER/ADMIN` | Proxy phát âm tiếng Nhật (tối đa 120 ký tự), ưu tiên **VOICEVOX Engine** (`VOICEVOX_ENABLED=true`, nữ `2` 四国めたん / nam `13` 青山龍星, trả `audio/wav`), tự fallback sang ElevenLabs (`ELEVENLABS_API_KEY`) rồi Google Translate TTS (`audio/mpeg`). Cache hai tầng RAM LRU + đĩa (`tts-cache/`). |
+| `GET` | `/api/v1/tts/ja?text=...&speaker=female\|male` | Public (Rate-limited) / Auth | Proxy phát âm tiếng Nhật (tối đa 120 ký tự), ưu tiên **VOICEVOX Engine** (`VOICEVOX_ENABLED=true`, nữ `2` 四国めたん / nam `13` 青山龍星, trả `audio/wav`). Giới hạn theo IP (40/phút ẩn danh, 120/phút đã đăng nhập); ElevenLabs chỉ gọi khi đã xác thực; fallback cuối sang Google Translate TTS (`audio/mpeg`). Cache hai tầng RAM LRU + đĩa (`tts-cache/`). |
 | `GET` | `/api/v1/tts/status` | `USER/ADMIN` | Trả nhà cung cấp đang hoạt động, trạng thái VOICEVOX & speaker ID nữ/nam, cờ cấu hình ElevenLabs, số mục cache RAM/đĩa và thời gian cooldown còn lại (không bao giờ trả API key). |

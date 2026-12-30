@@ -235,4 +235,24 @@ class TtsProxyControllerTest {
         assertEquals("elevenlabs", statusData.get("provider"));
         assertFalse(statusData.toString().contains(fakeKey));
     }
+
+    @Test
+    void anonymousCallerSkipsPaidElevenLabsAndHitsIpRateLimit() {
+        TtsProxyController controller = new TtsProxyController(
+                objectMapper, false, mockBaseUrl, 2, 13,
+                "test-secret-key", "EXAVITQu4vr4xnSDxMaL",
+                "eleven_flash_v2_5", tempDir.toString(), mockBaseUrl, new String[]{mockBaseUrl}
+        );
+
+        ResponseEntity<byte[]> r1 = controller.speakJapaneseInternal("さくら", "female", "203.0.113.10", false);
+        assertEquals(HttpStatus.OK, r1.getStatusCode());
+        assertEquals("google-translate-fallback", r1.getHeaders().getFirst("X-TTS-Provider"));
+        assertEquals(0, elevenCalls.get(), "Anonymous caller must not consume paid ElevenLabs credits");
+
+        ResponseEntity<byte[]> last = r1;
+        for (int i = 0; i < 40; i++) {
+            last = controller.speakJapaneseInternal("さくら", "female", "203.0.113.10", false);
+        }
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, last.getStatusCode());
+    }
 }

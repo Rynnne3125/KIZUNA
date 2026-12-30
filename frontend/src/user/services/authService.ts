@@ -73,7 +73,7 @@ async function requestBackendJwtLogin(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: usernameOrEmail, password }),
-      signal: AbortSignal.timeout(4000)
+      signal: AbortSignal.timeout(15000)
     });
     let payload: any = null;
     try {
@@ -132,7 +132,7 @@ async function requestBackendJwtFromFirebase(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken }),
-      signal: AbortSignal.timeout(4000)
+      signal: AbortSignal.timeout(15000)
     });
     if (res.status === 403) {
       let msg = 'Hệ thống hiện đang tạm đóng cổng đăng ký tài khoản mới.';

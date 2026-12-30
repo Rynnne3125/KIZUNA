@@ -2,6 +2,7 @@ package com.kizuna.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kizuna.common.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +12,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -34,6 +38,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -86,6 +91,10 @@ public class TtsProxyController {
     private final Semaphore elevenLabsConcurrency = new Semaphore(2);
     private final AtomicLong voicevoxCooldownUntilMs = new AtomicLong(0L);
     private final AtomicLong elevenLabsCooldownUntilMs = new AtomicLong(0L);
+    private final ConcurrentHashMap<String, long[]> ipRateWindows = new ConcurrentHashMap<>();
+    private static final int MAX_ANON_REQ_PER_MIN = 40;
+    private static final int MAX_AUTH_REQ_PER_MIN = 120;
+    private static final int MAX_TRACKED_IPS = 2000;
 
     private final Map<String, CachedAudio> audioCache = Collections.synchronizedMap(
             new LinkedHashMap<>(128, 0.75f, true) {
@@ -158,17 +167,33 @@ public class TtsProxyController {
     @GetMapping("/ja")
     public ResponseEntity<byte[]> speakJapanese(
             @RequestParam("text") String rawText,
-            @RequestParam(value = "speaker", required = false, defaultValue = "female") String speakerParam
+            @RequestParam(value = "speaker", required = false, defaultValue = "female") String speakerParam,
+            HttpServletRequest request
     ) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean authenticated = auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken);
+        return speakJapaneseInternal(rawText, speakerParam, resolveClientIp(request), authenticated);
+    }
+
+    ResponseEntity<byte[]> speakJapanese(String rawText, String speakerParam) {
+        return speakJapaneseInternal(rawText, speakerParam, "test-local", true);
+    }
+
+    ResponseEntity<byte[]> speakJapaneseInternal(String rawText, String speakerParam, String clientIp, boolean authenticated) {
         if (rawText == null || rawText.isBlank()) {
             return ResponseEntity.badRequest().build();
+        }
+        if (isRateLimited(clientIp, authenticated)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"error\":\"TTS_RATE_LIMITED\"}".getBytes(StandardCharsets.UTF_8));
         }
         String text = rawText.trim();
         if (text.length() > MAX_TEXT_LENGTH) {
             text = text.substring(0, MAX_TEXT_LENGTH);
         }
 
-        // 1. Primary: VOICEVOX native Japanese female/male speaker
+        // 1. Primary: VOICEVOX native Japanese female/male speaker (free, local CPU + disk cache)
         if (voicevoxEnabled) {
             int speakerId = resolveVoicevoxSpeakerId(speakerParam);
             String vvRamKey = "vv:" + speakerId + ":" + text;
@@ -194,8 +219,8 @@ public class TtsProxyController {
             }
         }
 
-        // 2. Secondary: ElevenLabs (when configured)
-        if (isElevenLabsConfigured()) {
+        // 2. Secondary: ElevenLabs (only for authenticated users to protect paid quota)
+        if (authenticated && isElevenLabsConfigured()) {
             String elevenRamKey = "el:" + elevenLabsVoiceId + ":" + elevenLabsModelId + ":" + text;
             CachedAudio ramHit = audioCache.get(elevenRamKey);
             if (ramHit != null && ramHit.bytes().length > MIN_VALID_AUDIO_BYTES) {
@@ -267,6 +292,37 @@ public class TtsProxyController {
         status.put("memoryCacheEntries", audioCache.size());
         status.put("diskCacheFiles", countDiskCacheFiles());
         return ResponseEntity.ok(ApiResponse.success("TTS status", status));
+    }
+
+    private String resolveClientIp(HttpServletRequest request) {
+        if (request == null) {
+            return "unknown";
+        }
+        String realIp = request.getHeader("X-Real-IP");
+        if (realIp != null && !realIp.isBlank()) {
+            return realIp.trim();
+        }
+        String fwd = request.getHeader("X-Forwarded-For");
+        if (fwd != null && !fwd.isBlank()) {
+            return fwd.split(",")[0].trim();
+        }
+        return request.getRemoteAddr() == null ? "unknown" : request.getRemoteAddr();
+    }
+
+    private boolean isRateLimited(String clientIp, boolean authenticated) {
+        long now = System.currentTimeMillis();
+        if (ipRateWindows.size() > MAX_TRACKED_IPS) {
+            ipRateWindows.entrySet().removeIf(e -> now - e.getValue()[0] > 60_000L);
+        }
+        int limit = authenticated ? MAX_AUTH_REQ_PER_MIN : MAX_ANON_REQ_PER_MIN;
+        long[] state = ipRateWindows.compute(clientIp == null ? "unknown" : clientIp, (k, existing) -> {
+            if (existing == null || now - existing[0] >= 60_000L) {
+                return new long[]{now, 1L};
+            }
+            existing[1] += 1L;
+            return existing;
+        });
+        return state[1] > limit;
     }
 
     private int resolveVoicevoxSpeakerId(String speakerParam) {

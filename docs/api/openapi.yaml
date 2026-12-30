@@ -798,8 +798,7 @@ paths:
   /api/v1/tts/ja:
     get:
       tags: [Audio & TTS]
-      security: [{ bearerAuth: [] }]
-      summary: Synthesize or serve cached Japanese pronunciation (VOICEVOX primary female/male, ElevenLabs secondary, Google Translate TTS fallback)
+      summary: Synthesize or serve cached Japanese pronunciation (public with IP rate limit; VOICEVOX primary female/male, ElevenLabs authenticated-only secondary, Google Translate TTS fallback)
       parameters:
         - { in: query, name: text, required: true, schema: { type: string, maxLength: 120 } }
         - { in: query, name: speaker, required: false, schema: { type: string, enum: [female, male], default: female } }

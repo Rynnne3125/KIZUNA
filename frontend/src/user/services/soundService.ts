@@ -265,17 +265,26 @@ class SoundService {
 
     let jwt = '';
     try {
-      jwt = localStorage.getItem('kizuna_backend_jwt') || '';
+      const candidateA = localStorage.getItem('kizuna_backend_jwt') || '';
+      const candidateB = localStorage.getItem('kizuna_token') || '';
+      if (candidateA.split('.').length === 3) jwt = candidateA;
+      else if (candidateB.split('.').length === 3) jwt = candidateB;
     } catch {}
-    if (!jwt) {
-      onResult(false);
-      return;
-    }
 
-    fetch(`${apiBase}/api/v1/tts/ja?text=${encodeURIComponent(slice)}&speaker=${speaker}`, {
-      headers: { Authorization: `Bearer ${jwt}` },
-      signal: AbortSignal.timeout(15000)
-    })
+    const url = `${apiBase}/api/v1/tts/ja?text=${encodeURIComponent(slice)}&speaker=${speaker}`;
+    const fetchTts = (useAuth: boolean) =>
+      fetch(url, {
+        headers: useAuth && jwt ? { Authorization: `Bearer ${jwt}` } : undefined,
+        signal: AbortSignal.timeout(25000)
+      });
+
+    fetchTts(Boolean(jwt))
+      .then(async (res) => {
+        if (res.status === 401 && jwt) {
+          return fetchTts(false);
+        }
+        return res;
+      })
       .then(async (res) => {
         if (!res.ok) return null;
         const blob = await res.blob();
