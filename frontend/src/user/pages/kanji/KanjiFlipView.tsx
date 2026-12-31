@@ -5,6 +5,7 @@ import { SakuraFallingBackground } from '../../components/SakuraFallingBackgroun
 import { JlptLevelKey } from './kanjiConstants';
 import { KanjiFlipCard } from './KanjiFlipCard';
 import { KanjiFlipSummary } from './KanjiFlipSummary';
+import type { SavedSrsCard } from '../../services/savedCardsService';
 
 interface KanjiFlipViewProps {
   studyContainerRef: React.RefObject<HTMLDivElement>;
@@ -36,6 +37,9 @@ interface KanjiFlipViewProps {
   onRestartUnlearned: () => void;
   onRestartAll: () => void;
   onSpeak: (text: string) => void;
+  savedMap: Map<string, SavedSrsCard>;
+  busyIds: Set<string>;
+  onToggleSave: (item: KanjiItem) => void;
 }
 
 export const KanjiFlipView: React.FC<KanjiFlipViewProps> = ({
@@ -67,7 +71,10 @@ export const KanjiFlipView: React.FC<KanjiFlipViewProps> = ({
   onMarkFlipResult,
   onRestartUnlearned,
   onRestartAll,
-  onSpeak
+  onSpeak,
+  savedMap,
+  busyIds,
+  onToggleSave
 }) => {
   const currentCard = flipStudyList[flipActiveIndex];
 
@@ -296,6 +303,9 @@ export const KanjiFlipView: React.FC<KanjiFlipViewProps> = ({
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerCancel}
               onSpeak={onSpeak}
+              savedCard={savedMap.get(currentCard.id)}
+              saveBusy={busyIds.has(currentCard.id)}
+              onToggleSave={() => onToggleSave(currentCard)}
             />
           )}
 

@@ -103,7 +103,9 @@ export const QuestRunnerHeader: React.FC<QuestRunnerHeaderProps> = ({
         {questMode === 'ROLEPLAY' && (
           <>
             <MessageCircle size={14} />
-            <span>{questTitle || 'Đối Thoại Tình Huống AI Sensei'}</span>
+            <span>
+              {(questTitle || 'Hội Thoại Tình Huống 1-1').replace(/Đối Thoại AI Sensei/gi, 'Hội Thoại Tình Huống 1-1')}
+            </span>
           </>
         )}
       </span>

@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Grid3X3, Pause, Play, RotateCcw } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
 import { StrokeData, StrokeNumberData } from './kanjiConstants';
-import { gradeStroke, recordStrokeHabit, type Point2D, type StrokeGradeResult } from './strokeGrader';
 
 interface LocalKanjiVgEntry {
   s: string[];
@@ -19,42 +19,38 @@ function loadLocalKanjiVg(): Promise<Record<string, LocalKanjiVgEntry> | null> {
   return localKanjiVgPromise;
 }
 
-// Component Tập viết nét & Xem thứ tự nét chữ Hán:
-// - Phóng to khung hiển thị (260px x 260px), nét chữ thanh mảnh (slender) tinh tế
-// - XÓA BỎ HOÀN TOÀN các đường kẻ giữa gây chướng mắt
-// - Vẽ ĐƯỜNG ĐỎ CHẠY TỪ ĐIỂM ĐẦU ĐẾN ĐIỂM KẾT của từng nét theo đúng quỹ đạo viết
-// - TỰ ĐỘNG CHẠY LIÊN TỤC LẶP LẠI (Continuous Loop) không cần người dùng phải bấm nút
+const SPEEDS = [
+  { label: 'Chậm', ms: 900 },
+  { label: 'Vừa', ms: 550 },
+  { label: 'Nhanh', ms: 320 }
+] as const;
+
+/**
+ * Stroke-order observation viewer strictly for displaying animated KanjiVG stroke order.
+ * Interactive handwritten drawing lives in the dedicated `3 Luyện viết` tab (`KanjiWritingView`).
+ */
 export const KanjiStrokeBox: React.FC<{ kanji: string; strokeCount: number }> = ({ kanji, strokeCount }) => {
   const { isDark } = useTheme();
-  const [tab, setTab] = useState<'diagram' | 'canvas'>('diagram');
   const [loadingSvg, setLoadingSvg] = useState<boolean>(true);
   const [strokes, setStrokes] = useState<StrokeData[]>([]);
   const [numbers, setNumbers] = useState<StrokeNumberData[]>([]);
   const [currentStrokeIndex, setCurrentStrokeIndex] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [drawDuration, setDrawDuration] = useState<number>(550);
+  const [showGrid, setShowGrid] = useState<boolean>(true);
   const [loopCount, setLoopCount] = useState<number>(0);
-  const [showGhost, setShowGhost] = useState<boolean>(true);
-  const [gradeMode, setGradeMode] = useState<boolean>(true);
-  const [gradedStrokeIdx, setGradedStrokeIdx] = useState<number>(0);
-  const [lastGrade, setLastGrade] = useState<StrokeGradeResult | null>(null);
-  const [completedKanji, setCompletedKanji] = useState<boolean>(false);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const isDrawingRef = useRef<boolean>(false);
-  const strokesHistoryRef = useRef<Array<{ points: Point2D[]; color?: string }>>([]);
-  const currentPathRef = useRef<Point2D[]>([]);
-
-  // Lấy mã hex unicode của chữ Hán (ví dụ: 休 -> 04f11)
   const hex = useMemo(() => {
     if (!kanji) return '';
     return kanji.charCodeAt(0).toString(16).padStart(5, '0');
   }, [kanji]);
 
-  // Đọc dữ liệu nét vẽ từ gói cục bộ KanjiVG N5-N3 trước (offline 100%), chỉ fallback CDN khi có mạng
   useEffect(() => {
     if (!hex) return;
     let cancelled = false;
     setCurrentStrokeIndex(0);
     setLoopCount(0);
+    setIsPlaying(true);
     setLoadingSvg(true);
 
     const applyEntry = (entry: LocalKanjiVgEntry) => {
@@ -96,15 +92,16 @@ export const KanjiStrokeBox: React.FC<{ kanji: string; strokeCount: number }> = 
             const id = el.getAttribute('id') || `s${idx + 1}`;
             const numMatch = id.match(/-s(\d+)$/);
             const num = numMatch ? parseInt(numMatch[1], 10) : idx + 1;
-            const d = el.getAttribute('d') || '';
-            return { id, num, d };
+            return { id, num, d: el.getAttribute('d') || '' };
           });
           const textEls = Array.from(doc.querySelectorAll('g[id*="StrokeNumbers"] text'));
           const parsedNumbers: StrokeNumberData[] = textEls.map((el, idx) => {
             const text = el.textContent || `${idx + 1}`;
-            const num = parseInt(text, 10) || idx + 1;
-            const transform = el.getAttribute('transform') || '';
-            return { num, transform, text };
+            return {
+              num: parseInt(text, 10) || idx + 1,
+              transform: el.getAttribute('transform') || '',
+              text
+            };
           });
           if (!cancelled) {
             setStrokes(parsedStrokes);
@@ -137,183 +134,21 @@ export const KanjiStrokeBox: React.FC<{ kanji: string; strokeCount: number }> = 
     };
   }, [hex]);
 
-  // Thời gian vẽ nét mượt mà
-  const drawDuration = 550; // ms để vẽ 1 nét từ đầu đến cuối
-  const pauseBetween = 100; // ms nghỉ giữa 2 nét
-  const pauseEnd = 1600;    // ms ngắm chữ hoàn thiện trước khi lặp lại
-
-  // Bộ lặp tự động liên tục (Continuous Loop): Tự động vẽ từng nét từ điểm đầu đến điểm kết
   useEffect(() => {
-    if (tab !== 'diagram' || strokes.length === 0) return;
-
-    let timer: NodeJS.Timeout;
-
+    if (!isPlaying || strokes.length === 0) return;
+    let timer: ReturnType<typeof setTimeout>;
     if (currentStrokeIndex < strokes.length) {
-      // Đang vẽ nét thứ currentStrokeIndex: đợi vẽ xong + nghỉ giữa nét
-      timer = setTimeout(() => {
-        setCurrentStrokeIndex(prev => prev + 1);
-      }, drawDuration + pauseBetween);
+      timer = setTimeout(() => setCurrentStrokeIndex(prev => prev + 1), drawDuration + 120);
     } else {
-      // Đã vẽ xong toàn bộ các nét: ngắm chữ hoàn chỉnh rồi tự động lặp lại từ nét 1
       timer = setTimeout(() => {
         setCurrentStrokeIndex(0);
         setLoopCount(c => c + 1);
-      }, pauseEnd);
+      }, 1500);
     }
-
     return () => clearTimeout(timer);
-  }, [tab, strokes.length, currentStrokeIndex, loopCount, drawDuration, pauseBetween, pauseEnd]);
+  }, [isPlaying, strokes.length, currentStrokeIndex, loopCount, drawDuration]);
 
   const totalStrokes = strokes.length > 0 ? strokes.length : strokeCount;
-
-  // Vẽ lại toàn bộ các nét đã lưu trên canvas theo màu mực của giao diện Sáng / Tối
-  const redrawCanvas = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.lineWidth = 5.5;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = isDark ? '#f8fafc' : '#1c2536';
-
-    for (const item of strokesHistoryRef.current) {
-      const path = item.points;
-      if (path.length === 0) continue;
-      ctx.strokeStyle = item.color || (isDark ? '#f8fafc' : '#1c2536');
-      ctx.beginPath();
-      ctx.moveTo(path[0].x, path[0].y);
-      if (path.length === 1) {
-        ctx.lineTo(path[0].x + 0.01, path[0].y);
-      } else {
-        for (let i = 1; i < path.length; i++) {
-          ctx.lineTo(path[i].x, path[i].y);
-        }
-      }
-      ctx.stroke();
-    }
-  }, [isDark]);
-
-  useEffect(() => {
-    strokesHistoryRef.current = [];
-    currentPathRef.current = [];
-    setGradedStrokeIdx(0);
-    setLastGrade(null);
-    setCompletedKanji(false);
-  }, [kanji]);
-
-  useEffect(() => {
-    if (tab === 'canvas') {
-      redrawCanvas();
-    }
-  }, [kanji, tab, redrawCanvas]);
-
-  // Canvas vẽ nét cọ tay
-  const clearCanvas = () => {
-    strokesHistoryRef.current = [];
-    currentPathRef.current = [];
-    setGradedStrokeIdx(0);
-    setLastGrade(null);
-    setCompletedKanji(false);
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-  };
-
-  const getCanvasPoint = (
-    canvas: HTMLCanvasElement,
-    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
-  ) => {
-    const rect = canvas.getBoundingClientRect();
-    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    return {
-      x: (clientX - rect.left) * scaleX,
-      y: (clientY - rect.top) * scaleY
-    };
-  };
-
-  const startDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const pt = getCanvasPoint(canvas, e);
-    isDrawingRef.current = true;
-    currentPathRef.current = [pt];
-
-    ctx.lineWidth = 5.5;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = isDark ? '#f8fafc' : '#1c2536';
-    ctx.beginPath();
-    ctx.moveTo(pt.x, pt.y);
-  };
-
-  const drawStroke = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    if (!isDrawingRef.current) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const pt = getCanvasPoint(canvas, e);
-    currentPathRef.current.push(pt);
-    ctx.lineWidth = 5.5; // Nét vẽ thanh mảnh thanh thoát
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = isDark ? '#f8fafc' : '#1c2536';
-    ctx.lineTo(pt.x, pt.y);
-    ctx.stroke();
-  };
-
-  const stopDrawing = () => {
-    if (isDrawingRef.current && currentPathRef.current.length > 0) {
-      const drawn = currentPathRef.current;
-      if (gradeMode && strokes.length > 0 && !completedKanji) {
-        const targetPaths = strokes.map(s => s.d);
-        const result = gradeStroke(drawn, targetPaths, gradedStrokeIdx, 260);
-        setLastGrade(result);
-        recordStrokeHabit(kanji, result);
-        if (result.passed) {
-          strokesHistoryRef.current.push({ points: drawn, color: '#10b981' });
-          const nextIdx = gradedStrokeIdx + 1;
-          setGradedStrokeIdx(nextIdx);
-          if (nextIdx >= strokes.length) {
-            setCompletedKanji(true);
-          }
-        } else {
-          // Briefly show rejected stroke in red without keeping it on the board
-          const canvas = canvasRef.current;
-          const ctx = canvas?.getContext('2d');
-          if (ctx) {
-            ctx.strokeStyle = '#ef4444';
-            ctx.lineWidth = 5;
-            ctx.beginPath();
-            ctx.moveTo(drawn[0].x, drawn[0].y);
-            for (let i = 1; i < drawn.length; i++) ctx.lineTo(drawn[i].x, drawn[i].y);
-            ctx.stroke();
-            setTimeout(() => redrawCanvas(), 380);
-          }
-        }
-        redrawCanvas();
-      } else {
-        strokesHistoryRef.current.push({ points: drawn });
-        if (drawn.length === 1) {
-          redrawCanvas();
-        }
-      }
-    }
-    currentPathRef.current = [];
-    isDrawingRef.current = false;
-  };
 
   return (
     <div style={{
@@ -323,53 +158,17 @@ export const KanjiStrokeBox: React.FC<{ kanji: string; strokeCount: number }> = 
       padding: '18px 20px',
       display: 'flex',
       flexDirection: 'column',
-      alignItems: 'center'
+      alignItems: 'center',
+      gap: 12
     }}>
-      {/* Nút chuyển đổi Tab: Thứ tự nét vs Tự luyện viết */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-        <button
-          onClick={() => setTab('diagram')}
-          style={{
-            padding: '6px 14px',
-            borderRadius: 7,
-            fontSize: 12,
-            fontWeight: 800,
-            border: 'none',
-            cursor: 'pointer',
-            background: tab === 'diagram' ? '#c53d32' : (isDark ? '#0f172a' : '#ffffff'),
-            color: tab === 'diagram' ? '#ffffff' : (isDark ? '#cbd5e1' : '#78716c'),
-            borderBottom: tab === 'diagram' ? '2px solid #a82e24' : (isDark ? '1px solid #334155' : '1px solid #d6d3d1'),
-            transition: 'all 0.15s ease'
-          }}
-        >
-          Thứ tự từng nét vẽ ({totalStrokes} nét)
-        </button>
-
-        <button
-          onClick={() => setTab('canvas')}
-          style={{
-            padding: '6px 14px',
-            borderRadius: 7,
-            fontSize: 12,
-            fontWeight: 800,
-            border: 'none',
-            cursor: 'pointer',
-            background: tab === 'canvas' ? (isDark ? '#059669' : '#1c2536') : (isDark ? '#0f172a' : '#ffffff'),
-            color: tab === 'canvas' ? '#ffffff' : (isDark ? '#cbd5e1' : '#78716c'),
-            borderBottom: tab === 'canvas' ? (isDark ? '2px solid #047857' : '2px solid #0f172a') : (isDark ? '1px solid #334155' : '1px solid #d6d3d1'),
-            transition: 'all 0.15s ease'
-          }}
-        >
-          Luyện viết tay
-        </button>
+      <div style={{ fontSize: 12.5, fontWeight: 800, color: isDark ? '#e2e8f0' : '#44403c' }}>
+        Thứ tự từng nét vẽ ({strokes.length > 0 ? `${Math.min(currentStrokeIndex + 1, totalStrokes)}/${totalStrokes}` : totalStrokes} nét)
       </div>
 
-      {/* Khung vẽ nét responsive - HOÀN TOÀN KHÔNG CÓ ĐƯỜNG KẺ GIỮA - NÉT MẢNH KHẢNH */}
       <div style={{
         position: 'relative',
         width: '100%',
         maxWidth: 260,
-        height: 260,
         aspectRatio: '1 / 1',
         background: isDark ? '#0f172a' : '#ffffff',
         borderRadius: 12,
@@ -380,256 +179,246 @@ export const KanjiStrokeBox: React.FC<{ kanji: string; strokeCount: number }> = 
         alignItems: 'center',
         justifyContent: 'center'
       }}>
-        {tab === 'diagram' ? (
-          loadingSvg ? (
-            <div style={{ fontSize: 13, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span>Đang tải nét vẽ...</span>
-            </div>
-          ) : strokes.length > 0 ? (
-            <svg
-              key={`kanji-svg-${kanji}-${loopCount}`}
-              viewBox="0 0 109 109"
-              width="100%"
-              height="100%"
-              style={{ overflow: 'visible', maxWidth: 240, maxHeight: 240 }}
-            >
-              {/* 1. Lớp nét mờ dẫn đường phía dưới (Faint ghost guide) - Nét mảnh khảnh 1.6px */}
-              {strokes.map((st) => (
-                <path
-                  key={`ghost-${st.id}`}
-                  d={st.d}
-                  fill="none"
-                  stroke={isDark ? '#334155' : '#e2e8f0'}
-                  strokeWidth={1.6}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              ))}
+        {showGrid && (
+          <svg
+            viewBox="0 0 100 100"
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+          >
+            <line x1="50" y1="0" x2="50" y2="100" stroke={isDark ? '#334155' : '#cbd5e1'} strokeWidth="0.6" strokeDasharray="3 3" />
+            <line x1="0" y1="50" x2="100" y2="50" stroke={isDark ? '#334155' : '#cbd5e1'} strokeWidth="0.6" strokeDasharray="3 3" />
+            <line x1="0" y1="0" x2="100" y2="100" stroke={isDark ? '#1e293b' : '#e2e8f0'} strokeWidth="0.5" strokeDasharray="2 4" />
+            <line x1="100" y1="0" x2="0" y2="100" stroke={isDark ? '#1e293b' : '#e2e8f0'} strokeWidth="0.5" strokeDasharray="2 4" />
+          </svg>
+        )}
 
-              {/* 2. Lớp nét foreground: Nét đã vẽ (đen mực / trắng sáng trong dark mode), Nét đang vẽ (đỏ chạy từ đầu đến kết) */}
-              {strokes.map((st, i) => {
-                const isCompleted = i < currentStrokeIndex || currentStrokeIndex === strokes.length;
-                const isDrawingNow = i === currentStrokeIndex;
-
-                if (isCompleted) {
-                  // Nét đã hoàn thành: Nét thanh mảnh 2.4px đồng bộ sáng/tối
-                  return (
-                    <path
-                      key={`done-${st.id}`}
-                      d={st.d}
-                      pathLength="100"
-                      fill="none"
-                      stroke={isDark ? '#f8fafc' : '#1e293b'}
-                      strokeWidth={2.4}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      style={{
-                        strokeDasharray: 100,
-                        strokeDashoffset: 0
-                      }}
-                    />
-                  );
-                }
-
-                if (isDrawingNow) {
-                  // NÉT ĐANG VẼ: Đường ĐỎ thanh mảnh 2.8px vẽ từ điểm đầu đến điểm kết
-                  return (
-                    <path
-                      key={`active-${st.id}-${loopCount}`}
-                      d={st.d}
-                      pathLength="100"
-                      fill="none"
-                      stroke={isDark ? '#f87171' : '#ef4444'}
-                      strokeWidth={2.8}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      style={{
-                        strokeDasharray: 100,
-                        strokeDashoffset: 100,
-                        animation: `drawKvgStroke ${drawDuration}ms cubic-bezier(0.25, 0.1, 0.25, 1) forwards`
-                      }}
-                    />
-                  );
-                }
-
-                return null;
-              })}
-
-              {/* 3. Vị trí số thứ tự nét vẽ */}
-              {numbers.map((numItem, ni) => {
-                const strokeIdx = numItem.num - 1;
-                const isCurrent = strokeIdx === currentStrokeIndex;
-                const isDrawn = strokeIdx < currentStrokeIndex || currentStrokeIndex === strokes.length;
-
+        {loadingSvg ? (
+          <div style={{ fontSize: 13, color: '#94a3b8' }}>Đang tải nét vẽ...</div>
+        ) : strokes.length > 0 ? (
+          <svg
+            key={`kanji-svg-${kanji}-${loopCount}-${isPlaying}`}
+            viewBox="0 0 109 109"
+            style={{ position: 'relative', zIndex: 1, width: '92%', height: '92%', overflow: 'visible' }}
+          >
+            {strokes.map(st => (
+              <path
+                key={`ghost-${st.id}`}
+                d={st.d}
+                fill="none"
+                stroke={isDark ? '#334155' : '#e2e8f0'}
+                strokeWidth={1.6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ))}
+            {strokes.map((st, i) => {
+              const isCompleted = i < currentStrokeIndex || currentStrokeIndex === strokes.length;
+              const isDrawingNow = i === currentStrokeIndex;
+              if (isCompleted) {
                 return (
-                  <text
-                    key={ni}
-                    transform={numItem.transform}
-                    style={{
-                      fontSize: isCurrent ? '10px' : '7.5px',
-                      fontWeight: isCurrent ? 900 : 700,
-                      fill: isCurrent
-                        ? (isDark ? '#f87171' : '#ef4444')
-                        : isDrawn
-                          ? (isDark ? '#cbd5e1' : '#94a3b8')
-                          : (isDark ? '#64748b' : '#cbd5e1'),
-                      opacity: isCurrent ? 1 : (isDrawn ? 0.85 : 0.45),
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    {numItem.text}
-                  </text>
+                  <path
+                    key={`done-${st.id}`}
+                    d={st.d}
+                    pathLength="100"
+                    fill="none"
+                    stroke={isDark ? '#e2e8f0' : '#1e293b'}
+                    strokeWidth={2.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{ strokeDasharray: 100, strokeDashoffset: 0 }}
+                  />
                 );
-              })}
-            </svg>
-          ) : (
-            <div style={{
-              fontSize: 120,
-              fontFamily: "'Hiragino Mincho ProN', 'Yu Mincho', serif",
-              color: isDark ? '#f8fafc' : '#1c2536',
-              fontWeight: 600
-            }}>
-              {kanji}
-            </div>
-          )
+              }
+              if (isDrawingNow) {
+                return (
+                  <path
+                    key={`active-${st.id}-${loopCount}`}
+                    d={st.d}
+                    pathLength="100"
+                    fill="none"
+                    stroke={isDark ? '#f87171' : '#ef4444'}
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={isPlaying ? {
+                      strokeDasharray: 100,
+                      strokeDashoffset: 100,
+                      animation: `drawKvgStroke ${drawDuration}ms cubic-bezier(0.25, 0.1, 0.25, 1) forwards`
+                    } : undefined}
+                  />
+                );
+              }
+              return null;
+            })}
+            {numbers.map((numItem, ni) => {
+              const strokeIdx = numItem.num - 1;
+              const isCurrent = strokeIdx === currentStrokeIndex;
+              const isDrawn = strokeIdx < currentStrokeIndex || currentStrokeIndex === strokes.length;
+              return (
+                <text
+                  key={ni}
+                  transform={numItem.transform}
+                  style={{
+                    fontSize: isCurrent ? '10px' : '7.5px',
+                    fontWeight: isCurrent ? 900 : 700,
+                    fill: isCurrent
+                      ? (isDark ? '#f87171' : '#ef4444')
+                      : isDrawn
+                        ? (isDark ? '#cbd5e1' : '#94a3b8')
+                        : (isDark ? '#64748b' : '#cbd5e1'),
+                    opacity: isCurrent ? 1 : (isDrawn ? 0.85 : 0.5)
+                  }}
+                >
+                  {numItem.text}
+                </text>
+              );
+            })}
+          </svg>
         ) : (
-          /* Bảng luyện viết tay không ô kẻ giữa responsive */
-          <div style={{ position: 'relative', width: '100%', height: '100%', maxWidth: 260, maxHeight: 260 }}>
-            {showGhost && (
-              <div style={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 140,
-                fontFamily: "'Hiragino Mincho ProN', 'Yu Mincho', serif",
-                color: isDark ? 'rgba(248, 250, 252, 0.14)' : 'rgba(0, 0, 0, 0.08)',
-                pointerEvents: 'none',
-                userSelect: 'none'
-              }}>
-                {kanji}
-              </div>
-            )}
-            <canvas
-              ref={canvasRef}
-              width={260}
-              height={260}
-              onMouseDown={startDrawing}
-              onMouseMove={drawStroke}
-              onMouseUp={stopDrawing}
-              onMouseLeave={stopDrawing}
-              onTouchStart={startDrawing}
-              onTouchMove={drawStroke}
-              onTouchEnd={stopDrawing}
-              style={{ width: '100%', height: '100%', cursor: 'crosshair', touchAction: 'none' }}
-            />
+          <div style={{
+            position: 'relative',
+            zIndex: 1,
+            fontSize: 120,
+            fontFamily: "'Hiragino Mincho ProN', 'Yu Mincho', serif",
+            color: isDark ? '#e2e8f0' : '#1c2536',
+            fontWeight: 600
+          }}>
+            {kanji}
           </div>
         )}
       </div>
 
-      {/* Điều khiển bảng vẽ tay */}
-      {tab === 'diagram' && strokes.length > 0 && (
-        <div style={{ marginTop: 8, fontSize: 10, color: isDark ? '#64748b' : '#94a3b8' }}>
-          Dữ liệu nét vẽ: KanjiVG (CC BY-SA 3.0)
-        </div>
-      )}
-      {tab === 'canvas' && (
-        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, marginTop: 12 }}>
-          {strokes.length > 0 && (
-            <div style={{ fontSize: 11.5, fontWeight: 700, color: completedKanji ? '#059669' : (isDark ? '#cbd5e1' : '#334155'), textAlign: 'center' }}>
-              {gradeMode
-                ? (completedKanji
-                    ? `Hoàn thành ${strokes.length}/${strokes.length} nét!`
-                    : `Chấm nét DTW offline · Cần vẽ nét ${Math.min(gradedStrokeIdx + 1, strokes.length)} / ${strokes.length}`)
-                : 'Chế độ vẽ tay tự do'}
-            </div>
-          )}
-
-          {gradeMode && lastGrade && (
-            <div style={{
-              width: '100%',
-              maxWidth: 260,
-              padding: '6px 10px',
-              borderRadius: 8,
-              fontSize: 11.5,
-              fontWeight: 700,
-              textAlign: 'center',
-              background: lastGrade.passed
-                ? (isDark ? 'rgba(16, 185, 129, 0.16)' : '#ecfdf5')
-                : (isDark ? 'rgba(239, 68, 68, 0.16)' : '#fef2f2'),
-              color: lastGrade.passed
-                ? (isDark ? '#6ee7b7' : '#047857')
-                : (isDark ? '#fca5a5' : '#b91c1c'),
-              border: lastGrade.passed
-                ? '1px solid rgba(16, 185, 129, 0.35)'
-                : '1px solid rgba(239, 68, 68, 0.35)'
-            }}>
-              {lastGrade.hintVi}
-            </div>
-          )}
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
-            {strokes.length > 0 && (
-              <button
-                onClick={() => {
-                  setGradeMode(prev => !prev);
-                  clearCanvas();
-                }}
-                style={{
-                  padding: '4px 10px',
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  borderRadius: 6,
-                  background: gradeMode
-                    ? (isDark ? 'rgba(16, 185, 129, 0.2)' : '#ecfdf5')
-                    : (isDark ? '#0f172a' : '#ffffff'),
-                  color: gradeMode
-                    ? (isDark ? '#6ee7b7' : '#047857')
-                    : (isDark ? '#94a3b8' : '#78716c'),
-                  border: gradeMode ? '1px solid #10b981' : (isDark ? '1px solid #334155' : '1px solid #cbd5e1'),
-                  cursor: 'pointer'
-                }}
-              >
-                {gradeMode ? 'Chấm nét: Bật' : 'Chấm nét: Tắt'}
-              </button>
-            )}
-
+      {strokes.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
             <button
-              onClick={() => setShowGhost(!showGhost)}
+              type="button"
+              aria-label="Nét trước"
+              onClick={() => {
+                setIsPlaying(false);
+                setCurrentStrokeIndex(prev => Math.max(0, prev - 1));
+              }}
               style={{
-                padding: '4px 10px',
-                fontSize: 11.5,
-                fontWeight: 600,
-                borderRadius: 6,
-                background: showGhost
-                  ? (isDark ? 'rgba(14, 165, 233, 0.2)' : '#e0f2fe')
-                  : (isDark ? '#0f172a' : '#ffffff'),
-                color: showGhost
-                  ? (isDark ? '#38bdf8' : '#0284c7')
-                  : (isDark ? '#94a3b8' : '#78716c'),
-                border: isDark ? '1px solid #334155' : '1px solid #bae6fd',
-                cursor: 'pointer'
+                padding: '5px 8px',
+                borderRadius: 7,
+                border: isDark ? '1px solid #475569' : '1px solid #d6d3d1',
+                background: isDark ? '#0f172a' : '#fff',
+                color: isDark ? '#e2e8f0' : '#44403c',
+                cursor: 'pointer',
+                display: 'inline-flex'
               }}
             >
-              {showGhost ? 'Ẩn chữ mờ' : 'Hiện chữ mờ'}
+              <ChevronLeft size={14} />
             </button>
-
             <button
-              onClick={clearCanvas}
+              type="button"
+              onClick={() => setIsPlaying(p => !p)}
               style={{
-                padding: '4px 10px',
+                padding: '5px 12px',
+                borderRadius: 7,
+                border: 'none',
+                background: '#c53d32',
+                color: '#fff',
                 fontSize: 11.5,
-                fontWeight: 600,
-                borderRadius: 6,
-                background: isDark ? 'rgba(220, 38, 38, 0.2)' : '#fdf2f0',
-                color: isDark ? '#fca5a5' : '#c53d32',
-                border: isDark ? '1px solid rgba(220, 38, 38, 0.45)' : '1px solid #fecaca',
-                cursor: 'pointer'
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4
               }}
             >
-              Xóa viết lại
+              {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+              <span>{isPlaying ? 'Tạm dừng' : 'Chạy mẫu'}</span>
             </button>
+            <button
+              type="button"
+              aria-label="Nét sau"
+              onClick={() => {
+                setIsPlaying(false);
+                setCurrentStrokeIndex(prev => Math.min(strokes.length, prev + 1));
+              }}
+              style={{
+                padding: '5px 8px',
+                borderRadius: 7,
+                border: isDark ? '1px solid #475569' : '1px solid #d6d3d1',
+                background: isDark ? '#0f172a' : '#fff',
+                color: isDark ? '#e2e8f0' : '#44403c',
+                cursor: 'pointer',
+                display: 'inline-flex'
+              }}
+            >
+              <ChevronRight size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentStrokeIndex(0);
+                setLoopCount(c => c + 1);
+                setIsPlaying(true);
+              }}
+              style={{
+                padding: '5px 10px',
+                borderRadius: 7,
+                border: isDark ? '1px solid #475569' : '1px solid #d6d3d1',
+                background: isDark ? '#0f172a' : '#fff',
+                color: isDark ? '#e2e8f0' : '#44403c',
+                fontSize: 11.5,
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4
+              }}
+            >
+              <RotateCcw size={12} />
+              <span>Xem lại</span>
+            </button>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+            {SPEEDS.map(sp => {
+              const active = drawDuration === sp.ms;
+              return (
+                <button
+                  key={sp.ms}
+                  type="button"
+                  onClick={() => setDrawDuration(sp.ms)}
+                  style={{
+                    padding: '3px 9px',
+                    borderRadius: 12,
+                    border: active ? '1px solid #c53d32' : (isDark ? '1px solid #475569' : '1px solid #d6d3d1'),
+                    background: active ? (isDark ? 'rgba(197, 61, 50, 0.25)' : '#fdf2f0') : (isDark ? '#0f172a' : '#fff'),
+                    color: active ? (isDark ? '#fca5a5' : '#c53d32') : (isDark ? '#cbd5e1' : '#78716c'),
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {sp.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setShowGrid(g => !g)}
+              style={{
+                padding: '3px 9px',
+                borderRadius: 12,
+                border: showGrid ? '1px solid #0284c7' : (isDark ? '1px solid #475569' : '1px solid #d6d3d1'),
+                background: showGrid ? (isDark ? 'rgba(2, 132, 199, 0.22)' : '#e0f2fe') : (isDark ? '#0f172a' : '#fff'),
+                color: showGrid ? (isDark ? '#7dd3fc' : '#0369a1') : (isDark ? '#cbd5e1' : '#78716c'),
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3
+              }}
+            >
+              <Grid3X3 size={11} />
+              <span>Ô li</span>
+            </button>
+          </div>
+          <div style={{ fontSize: 10, color: isDark ? '#64748b' : '#94a3b8' }}>
+            Dữ liệu nét vẽ: KanjiVG (U+{hex.toUpperCase()})
           </div>
         </div>
       )}

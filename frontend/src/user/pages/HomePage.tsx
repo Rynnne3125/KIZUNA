@@ -8,6 +8,7 @@ import { getLocalDateString } from '../services/authService';
 import { useSrsRound } from '../services/srsRoundHistory';
 import type { SrsRoundSummary } from '../services/srsRoundHistory';
 import { OfflineReviewPanel } from '../components/roadmap/OfflineReviewPanel';
+import { SavedCardsReviewSection } from '../components/home/SavedCardsReviewSection';
 import { HomeLeaderboardSection } from './home/HomeLeaderboardSection';
 import { HomeDailyQuestModals } from './home/HomeDailyQuestModals';
 import { getRoadmapAccess, placementService } from '../services/placementService';
@@ -116,6 +117,7 @@ export const HomePage: React.FC<HomePageProps> = ({ user, isOffline = false, onO
   } | null>(null);
   const [shieldNotice, setShieldNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [buyingShield, setBuyingShield] = useState(false);
+  const [shieldModalOpen, setShieldModalOpen] = useState(false);
 
   // Số liệu tổng thể tài nguyên ứng dụng
   const [catalogStats, setCatalogStats] = useState({
@@ -478,20 +480,23 @@ export const HomePage: React.FC<HomePageProps> = ({ user, isOffline = false, onO
           </button>
         ) : (
           <div className="flex items-center gap-2.5 sm:gap-3 w-full md:w-auto justify-start relative z-10 flex-wrap sm:flex-nowrap">
-            {/* Thẻ Chuỗi chuyên cần (Streak + Khiên bảo vệ) */}
-            <div className="flex-1 min-w-[105px] bg-white/15 backdrop-blur-xs px-3.5 py-2.5 rounded-2xl text-center border border-white/20 shadow-xs">
+            {/* Thẻ Chuỗi chuyên cần (nhấp để mở hộp đổi Khiên Bảo Vệ Streak) */}
+            <button
+              type="button"
+              onClick={() => setShieldModalOpen(true)}
+              title="Nhấn để xem và đổi Khiên Bảo Vệ Streak"
+              className="flex-1 min-w-[112px] bg-white/15 hover:bg-white/25 backdrop-blur-xs px-3.5 py-2.5 rounded-2xl text-center border border-white/20 shadow-xs transition-colors cursor-pointer"
+            >
               <div className="flex items-center justify-center gap-1.5 text-xl sm:text-2xl font-black text-amber-300">
                 <Flame className="w-5 h-5 text-amber-400 fill-amber-400" />
                 <span>{user.currentStreak || 0}</span>
-                {(user.streakFreezes || 0) > 0 && (
-                  <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold bg-sky-500/30 border border-sky-300/40 text-sky-100 px-1.5 py-0.5 rounded-full">
-                    <Shield className="w-3 h-3 text-sky-200" />
-                    {user.streakFreezes}
-                  </span>
-                )}
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold bg-sky-500/30 border border-sky-300/40 text-sky-100 px-1.5 py-0.5 rounded-full">
+                  <Shield className="w-3 h-3 text-sky-200" />
+                  {user.streakFreezes || 0}/{MAX_STREAK_FREEZES}
+                </span>
               </div>
-              <div className="text-[11px] text-emerald-100 font-medium mt-0.5">Chuỗi chuyên cần</div>
-            </div>
+              <div className="text-[11px] text-emerald-100 font-medium mt-0.5">Chuỗi • Đổi khiên</div>
+            </button>
 
             {/* Thẻ Ví Điểm Năng Động (Active Points) */}
             <div className="flex-1 min-w-[105px] bg-white/15 backdrop-blur-xs px-3.5 py-2.5 rounded-2xl text-center border border-white/20 shadow-xs">
@@ -533,53 +538,117 @@ export const HomePage: React.FC<HomePageProps> = ({ user, isOffline = false, onO
       )}
 
       {/* =========================================================================
-          1.5. NHIỆM VỤ NGÀY (Chỉ hiển thị khi đã tạo xong & còn thử thách chưa làm; xong cả 3 sẽ ẩn)
+          2. HÀNH ĐỘNG CHÍNH HÔM NAY (2 CỘT: LỘ TRÌNH + THẺ ĐÃ LƯU & CHƯA THUỘC)
           ========================================================================= */}
-      {user && dailyQuestBundle && remainingDailyQuests.length > 0 && (
-        <div className="animate-daily-quest-in bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-7 border border-emerald-100 dark:border-slate-800 shadow-md shadow-emerald-950/5 space-y-5 transition-colors">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className={`${user ? 'lg:col-span-7' : 'lg:col-span-12'} bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-emerald-100 dark:border-slate-800 shadow-sm relative overflow-hidden bg-seigaiha-light transition-colors flex flex-col justify-between gap-4`}>
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 relative z-10">
+            <div className="min-w-0">
               <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                <span className="hanko-seal px-2 py-0.2 text-[11px]">挑</span>
-                <span className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-3 py-0.5 rounded-full text-xs font-bold flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span>NHIỆM VỤ NGÀY</span>
+                <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  JLPT {currentRoadmapTarget.level}
                 </span>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                  {dailyQuestBundle.level} • {dailyQuestBundle.weakFocus}
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                  Chặng {currentRoadmapTarget.stage?.orderIndex || 1} • {currentRoadmapTarget.stage?.range || 'Bài học'}
                 </span>
               </div>
-              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                Thử Thách Hằng Ngày Theo Tiến Độ
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white leading-snug">
+                {currentRoadmapTarget.stageTitleClean || 'Lộ trình tiếng Nhật thực chiến'}
+              </h2>
+              <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-medium mt-1">
+                <span className="font-bold text-emerald-700 dark:text-emerald-400">Đang học: </span>
+                <span>
+                  {currentRoadmapTarget.milestone?.nejUnit
+                    ? `${currentRoadmapTarget.milestone.nejUnit} — ${currentRoadmapTarget.milestoneTitleClean || currentRoadmapTarget.milestone.title}`
+                    : (currentRoadmapTarget.milestoneTitleClean || currentRoadmapTarget.milestone?.title || 'Bắt đầu học')}
+                </span>
+              </div>
+            </div>
+
+            <button
+              onClick={() => onNavigate('roadmap')}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white font-bold text-xs sm:text-sm shadow-sm transition-all cursor-pointer whitespace-nowrap self-start flex items-center justify-center gap-2 group shrink-0"
+            >
+              <span>{currentRoadmapTarget.hasStarted || lastSrsRound ? 'Tiếp tục học' : 'Bắt đầu học'}</span>
+              <ArrowRight className="w-4 h-4 text-emerald-200 group-hover:translate-x-1 transition-transform" />
+            </button>
+          </div>
+
+          <div className="space-y-2.5 relative z-10">
+            <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-2xl border border-slate-200/60 dark:border-slate-800">
+              <div className="flex justify-between items-center text-xs font-bold mb-2 flex-wrap gap-1">
+                <span className="text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Chặng {currentRoadmapTarget.stage?.orderIndex || 1}: {currentRoadmapTarget.completedInStage}/{currentRoadmapTarget.totalInStage} bài ({currentRoadmapTarget.stagePercent}%)</span>
+                </span>
+                <span className="text-emerald-700 dark:text-emerald-400 font-extrabold font-mono text-[11px]">
+                  {currentRoadmapTarget.completedInLevel}/{currentRoadmapTarget.totalInLevel} mốc {currentRoadmapTarget.level}
+                </span>
+              </div>
+              <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-600 to-teal-500 rounded-full transition-all duration-500"
+                  style={{ width: `${currentRoadmapTarget.stagePercent}%` }}
+                />
+              </div>
+            </div>
+
+            {lastSrsRound && (
+              <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900 bg-emerald-50/40 dark:bg-emerald-950/20 px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-slate-800 dark:text-slate-200 truncate">
+                  Ôn gần nhất: {lastSrsRound.lessonTitle}
+                </span>
+                <span className="font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                  {lastSrsRound.mastered}/{lastSrsRound.total} thuộc
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {user && (
+          <div className="lg:col-span-5">
+            <SavedCardsReviewSection userId={user.id} />
+          </div>
+        )}
+      </div>
+
+      {/* =========================================================================
+          3. NHIỆM VỤ NGÀY (Chỉ hiển thị khi còn thử thách chưa làm; xong 3/3 sẽ ẩn)
+          ========================================================================= */}
+      {user && dailyQuestBundle && remainingDailyQuests.length > 0 && (
+        <div className="animate-daily-quest-in bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-emerald-100 dark:border-slate-800 shadow-sm space-y-4 transition-colors">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 mb-1 flex-wrap">
+                <span className="hanko-seal px-2 py-0.5 text-[10px]">挑</span>
+                <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+                  Nhiệm vụ ngày • {dailyQuestBundle.level}
+                </span>
+              </div>
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                Thử Thách Hằng Ngày ({remainingDailyQuests.length}/3)
               </h2>
             </div>
 
-            {/* Rương Thưởng 3/3 + Tiến độ */}
-            <div className="px-4 py-2 rounded-2xl border bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/70 flex items-center gap-3 self-start md:self-auto">
-              <Gift className="w-5 h-5 shrink-0 text-amber-600 dark:text-amber-400" />
-              <div>
-                <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                  Còn {remainingDailyQuests.length}/3 thử thách hôm nay
-                </div>
-                <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                  Đúng 3/3: +{DAILY_BONUS_POINTS} pts & +{DAILY_BONUS_XP} XP
-                </div>
-              </div>
+            <div className="px-3.5 py-1.5 rounded-xl border bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/70 flex items-center gap-2 self-start md:self-auto text-xs font-bold text-amber-900 dark:text-amber-300">
+              <Gift className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>Đúng 3/3: +{DAILY_BONUS_POINTS} pts & +{DAILY_BONUS_XP} XP</span>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {remainingDailyQuests.map((q) => (
               <div
                 key={q.id}
-                className="rounded-2xl p-4 border flex flex-col justify-between gap-3 transition-all bg-slate-50/70 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 hover:border-emerald-400 dark:hover:border-emerald-500"
+                className="rounded-2xl p-3.5 border flex flex-col justify-between gap-2.5 transition-all bg-slate-50/70 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 hover:border-emerald-400 dark:hover:border-emerald-500"
               >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                       {q.categoryLabel}
                     </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/60">
+                    <span className="text-[10px] font-bold text-rose-600 dark:text-rose-300">
                       {q.difficultyLabel}
                     </span>
                   </div>
@@ -588,24 +657,17 @@ export const HomePage: React.FC<HomePageProps> = ({ user, isOffline = false, onO
                   </h3>
                 </div>
 
-                <div className="space-y-2.5 pt-1">
-                  <div className="flex items-center gap-2 text-[11px] font-bold">
-                    <span className="text-emerald-700 dark:text-emerald-400 flex items-center gap-0.5">
-                      <Zap className="w-3.5 h-3.5 fill-emerald-500 text-emerald-500" />+{q.pointsReward} pts
-                    </span>
-                    <span className="text-slate-300 dark:text-slate-600">•</span>
-                    <span className="text-indigo-700 dark:text-indigo-400 flex items-center gap-0.5">
-                      <Award className="w-3.5 h-3.5" />+{q.xpReward} XP
-                    </span>
-                  </div>
-
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                    +{q.pointsReward} pts • +{q.xpReward} XP
+                  </span>
                   <button
                     type="button"
                     onClick={() => handleOpenDailyQuest(q)}
-                    className="w-full py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs"
+                    className="py-1.5 px-3 rounded-lg text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer bg-emerald-700 hover:bg-emerald-800 text-white"
                   >
-                    <span>Thử thách ngay</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <span>Làm</span>
+                    <ArrowRight className="w-3 h-3" />
                   </button>
                 </div>
               </div>
@@ -614,237 +676,169 @@ export const HomePage: React.FC<HomePageProps> = ({ user, isOffline = false, onO
         </div>
       )}
 
-      {/* Thanh đổi Điểm Năng Động lấy Khiên Bảo Vệ Streak (luôn hiển thị độc lập cho người dùng) */}
-      {user && (
-        <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-sky-100 dark:border-slate-800 shadow-sm space-y-3 transition-colors">
-          <div className="rounded-2xl p-4 bg-gradient-to-r from-sky-50 via-emerald-50/60 to-amber-50/50 dark:from-slate-800/80 dark:via-slate-800/60 dark:to-slate-800/80 border border-sky-200/80 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                <Shield className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
-                  <span>Khiên Bảo Vệ Streak</span>
-                  <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                    Đang có: {user.streakFreezes || 0}/{MAX_STREAK_FREEZES} khiên
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                  Tự động tiêu 1 khiên để giữ nguyên chuỗi ngày học nếu bạn lỡ nghỉ 1 ngày. Đổi bằng Điểm năng động (không trừ XP).
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleBuyStreakFreeze}
-              disabled={buyingShield || (user.streakFreezes || 0) >= MAX_STREAK_FREEZES || (user.activePoints || 0) < STREAK_FREEZE_COST}
-              className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer shrink-0"
-            >
-              <Shield className="w-3.5 h-3.5" />
-              <span>
-                {(user.streakFreezes || 0) >= MAX_STREAK_FREEZES
-                  ? 'Đã tối đa (2/2)'
-                  : `Đổi 1 Khiên (${STREAK_FREEZE_COST} pts)`}
-              </span>
-            </button>
-          </div>
-
-          {shieldNotice && (
-            <div className={`p-3 rounded-xl text-xs font-bold border flex items-center gap-2 ${
-              shieldNotice.ok
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-            }`}>
-              {shieldNotice.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
-              <span>{shieldNotice.text}</span>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* =========================================================================
-          2. TIẾN ĐỘ HỌC TẬP THỰC TẾ (LỘ TRÌNH MINH BẠCH THEO CẤP ĐỘ, CHẶNG & BÀI HỌC)
+          4. KHO HỌC TẬP & GÓC LUYỆN TẬP THÔNG MINH (GỘP 1 LƯỚI GỌN)
           ========================================================================= */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-7 border border-emerald-100 dark:border-slate-800 shadow-md shadow-emerald-950/5 relative overflow-hidden bg-seigaiha-light transition-colors">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4 relative z-10">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div
+          onClick={() => onNavigate('vocab')}
+          className="bg-white dark:bg-slate-900 hover:bg-emerald-50/40 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 hover:border-emerald-400 rounded-2xl p-3.5 cursor-pointer transition-all group shadow-2xs"
+        >
+          <div className="flex justify-between items-center mb-2">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-800 dark:text-emerald-300 font-jp-serif font-black text-sm">
+              語
+            </div>
+            <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">Từ vựng</div>
+          <div className="text-base font-black text-slate-900 dark:text-white mt-0.5">
+            {userProgress?.vocabLearned || 0}{' '}
+            <span className="text-[10px] font-medium text-slate-400">/ {catalogStats.vocabCount.toLocaleString()}</span>
+          </div>
+        </div>
+
+        <div
+          onClick={() => onNavigate('kanji')}
+          className="bg-white dark:bg-slate-900 hover:bg-indigo-50/40 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 rounded-2xl p-3.5 cursor-pointer transition-all group shadow-2xs"
+        >
+          <div className="flex justify-between items-center mb-2">
+            <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center text-indigo-800 dark:text-indigo-300 font-jp-serif font-black text-sm">
+              漢
+            </div>
+            <Languages className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">Chữ Hán</div>
+          <div className="text-base font-black text-slate-900 dark:text-white mt-0.5">
+            {userProgress?.kanjiLearned || 0}{' '}
+            <span className="text-[10px] font-medium text-slate-400">/ {catalogStats.kanjiCount.toLocaleString()}</span>
+          </div>
+        </div>
+
+        <div
+          onClick={() => onNavigate('grammar')}
+          className="bg-white dark:bg-slate-900 hover:bg-teal-50/40 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 hover:border-teal-400 rounded-2xl p-3.5 cursor-pointer transition-all group shadow-2xs"
+        >
+          <div className="flex justify-between items-center mb-2">
+            <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 flex items-center justify-center text-teal-800 dark:text-teal-300 font-jp-serif font-black text-sm">
+              文
+            </div>
+            <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">Ngữ pháp</div>
+          <div className="text-base font-black text-slate-900 dark:text-white mt-0.5">
+            {userProgress?.grammarLearned || 0}{' '}
+            <span className="text-[10px] font-medium text-slate-400">/ {catalogStats.grammarCount.toLocaleString()}</span>
+          </div>
+        </div>
+
+        <div
+          onClick={() => onNavigate('exam')}
+          className="bg-white dark:bg-slate-900 hover:bg-amber-50/40 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 hover:border-amber-400 rounded-2xl p-3.5 cursor-pointer transition-all group shadow-2xs"
+        >
+          <div className="flex justify-between items-center mb-2">
+            <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-amber-900 dark:text-amber-300 font-jp-serif font-black text-sm">
+              試
+            </div>
+            <Target className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">Đề thi JLPT</div>
+          <div className="text-base font-black text-slate-900 dark:text-white mt-0.5">
+            {userProgress?.examsCompleted || 0}{' '}
+            <span className="text-[10px] font-medium text-slate-400">/ {catalogStats.examsCount.toLocaleString()}</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('lab')}
+          className="col-span-2 md:col-span-2 lg:col-span-1 text-left rounded-2xl bg-gradient-to-br from-rose-50 to-white dark:from-rose-950/40 dark:to-slate-900 border border-rose-200 dark:border-rose-900/70 hover:border-rose-400 p-3.5 cursor-pointer transition-all shadow-2xs flex flex-col justify-between"
+        >
+          <div className="flex justify-between items-center mb-2">
+            <div className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+          </div>
           <div>
-            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-              <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                JLPT {currentRoadmapTarget.level}
-              </span>
-              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                Chặng {currentRoadmapTarget.stage?.orderIndex || 1} • {currentRoadmapTarget.stage?.range || 'Bài học'}
-              </span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-              {currentRoadmapTarget.stageTitleClean || 'Lộ trình tiếng Nhật thực chiến'}
-            </h2>
-            <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-medium mt-1 flex items-center gap-1.5">
-              <span className="font-bold text-emerald-700 dark:text-emerald-400">Đang học:</span>
-              <span>
-                {currentRoadmapTarget.milestone?.nejUnit
-                  ? `${currentRoadmapTarget.milestone.nejUnit} — ${currentRoadmapTarget.milestoneTitleClean || currentRoadmapTarget.milestone.title}`
-                  : (currentRoadmapTarget.milestoneTitleClean || currentRoadmapTarget.milestone?.title || 'Bắt đầu học')}
-              </span>
-            </div>
+            <div className="text-xs font-extrabold text-rose-700 dark:text-rose-300 leading-tight">Góc Luyện Tập</div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">5 bài thực hành</div>
           </div>
-
-          <button
-            onClick={() => onNavigate('roadmap')}
-            className="w-full md:w-auto px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-700/20 transition-all cursor-pointer whitespace-nowrap self-start md:self-auto flex items-center justify-center gap-2 group"
-          >
-            <span>{currentRoadmapTarget.hasStarted || lastSrsRound ? 'Tiếp tục học' : 'Bắt đầu học ngay'}</span>
-            <ArrowRight className="w-4 h-4 text-emerald-200 group-hover:translate-x-1 transition-transform" />
-          </button>
-        </div>
-
-        {/* Thanh tiến độ Chặng rõ ràng minh bạch */}
-        <div className="mb-6 relative z-10 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200/60 dark:border-slate-800">
-          <div className="flex justify-between items-center text-xs font-bold mb-2 flex-wrap gap-1">
-            <span className="text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Tiến độ Chặng {currentRoadmapTarget.stage?.orderIndex || 1}: {currentRoadmapTarget.completedInStage}/{currentRoadmapTarget.totalInStage} bài ({currentRoadmapTarget.stagePercent}%)</span>
-            </span>
-            <span className="text-emerald-700 dark:text-emerald-400 font-extrabold font-mono text-[11px]">
-              {currentRoadmapTarget.completedInLevel}/{currentRoadmapTarget.totalInLevel} mốc {currentRoadmapTarget.level} ({currentRoadmapTarget.levelPercent}%)
-            </span>
-          </div>
-          <div className="w-full h-3 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-            <div 
-              className="h-full bg-gradient-to-r from-emerald-600 to-teal-500 rounded-full transition-all duration-500"
-              style={{ width: `${currentRoadmapTarget.stagePercent}%` }}
-            />
-          </div>
-        </div>
-
-        {lastSrsRound && (
-          <div className="relative z-10 mb-6 rounded-2xl border border-emerald-200 p-4 text-sm dark:border-emerald-900">
-            <p className="font-bold text-slate-900 dark:text-white">Lượt ôn thẻ gần nhất</p>
-            <p className="mt-1 text-slate-700 dark:text-slate-300">{lastSrsRound.lessonTitle}</p>
-            <p className="mt-1 flex flex-wrap gap-x-4 font-semibold">
-              <span className="text-emerald-700 dark:text-emerald-300">Đã thuộc {lastSrsRound.mastered}/{lastSrsRound.total} thẻ</span>
-              <span className="text-amber-700 dark:text-amber-300">Cần ôn {lastSrsRound.total - lastSrsRound.mastered} thẻ</span>
-            </p>
-          </div>
-        )}
-
-        {/* 4 Thẻ thống kê tích lũy thực tế */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 relative z-10">
-          
-          {/* 1. Từ vựng (語 - Kotoba) */}
-          <div
-            onClick={() => onNavigate('vocab')}
-            className="bg-white dark:bg-slate-800/90 hover:bg-emerald-50/40 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 dark:hover:border-emerald-500 rounded-2xl p-4 cursor-pointer transition-all duration-200 group shadow-2xs hover:shadow-sm"
-          >
-            <div className="flex justify-between items-center mb-2.5">
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-800 dark:text-emerald-300 font-jp-serif font-black text-base group-hover:scale-105 transition-transform">
-                語
-              </div>
-              <span className="text-[10px] sm:text-xs font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-full font-jp-sans">
-                {userProgress?.vocabLearned || 0} từ
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
-              <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Từ vựng đã thuộc</span>
-            </div>
-            <div className="text-lg sm:text-xl font-black text-slate-900 dark:text-white mt-1">
-              {userProgress?.vocabLearned || 0}{' '}
-              <span className="text-[11px] font-medium text-slate-400">/ {catalogStats.vocabCount.toLocaleString()}</span>
-            </div>
-          </div>
-
-          {/* 2. Chữ Hán Kanji (漢 - Kanji) */}
-          <div
-            onClick={() => onNavigate('kanji')}
-            className="bg-white dark:bg-slate-800/90 hover:bg-indigo-50/40 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 rounded-2xl p-4 cursor-pointer transition-all duration-200 group shadow-2xs hover:shadow-sm"
-          >
-            <div className="flex justify-between items-center mb-2.5">
-              <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center text-indigo-800 dark:text-indigo-300 font-jp-serif font-black text-base group-hover:scale-105 transition-transform">
-                漢
-              </div>
-              <span className="text-[10px] sm:text-xs font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-2 py-0.5 rounded-full font-jp-sans">
-                {userProgress?.kanjiLearned || 0} chữ
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
-              <Languages className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-              <span>Chữ Hán Kanji</span>
-            </div>
-            <div className="text-lg sm:text-xl font-black text-slate-900 dark:text-white mt-1">
-              {userProgress?.kanjiLearned || 0}{' '}
-              <span className="text-[11px] font-medium text-slate-400">/ {catalogStats.kanjiCount.toLocaleString()}</span>
-            </div>
-          </div>
-
-          {/* 3. Ngữ pháp (文 - Bunpou) */}
-          <div
-            onClick={() => onNavigate('grammar')}
-            className="bg-white dark:bg-slate-800/90 hover:bg-teal-50/40 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-teal-400 dark:hover:border-teal-500 rounded-2xl p-4 cursor-pointer transition-all duration-200 group shadow-2xs hover:shadow-sm"
-          >
-            <div className="flex justify-between items-center mb-2.5">
-              <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 flex items-center justify-center text-teal-800 dark:text-teal-300 font-jp-serif font-black text-base group-hover:scale-105 transition-transform">
-                文
-              </div>
-              <span className="text-[10px] sm:text-xs font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 px-2 py-0.5 rounded-full font-jp-sans">
-                {userProgress?.grammarLearned || 0} mẫu
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span>Ngữ pháp thực dụng</span>
-            </div>
-            <div className="text-lg sm:text-xl font-black text-slate-900 dark:text-white mt-1">
-              {userProgress?.grammarLearned || 0}{' '}
-              <span className="text-[11px] font-medium text-slate-400">/ {catalogStats.grammarCount.toLocaleString()}</span>
-            </div>
-          </div>
-
-          {/* 4. Kho đề thi JLPT (試 - Shiken) */}
-          <div
-            onClick={() => onNavigate('exam')}
-            className="bg-white dark:bg-slate-800/90 hover:bg-amber-50/40 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-amber-400 dark:hover:border-amber-500 rounded-2xl p-4 cursor-pointer transition-all duration-200 group shadow-2xs hover:shadow-sm"
-          >
-            <div className="flex justify-between items-center mb-2.5">
-              <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-amber-900 dark:text-amber-300 font-jp-serif font-black text-base group-hover:scale-105 transition-transform">
-                試
-              </div>
-              <span className="text-[10px] sm:text-xs font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded-full font-jp-sans">
-                {catalogStats.examsCount.toLocaleString()} đề
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
-              <Target className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Đề thi JLPT (N5 – N1)</span>
-            </div>
-            <div className="text-lg sm:text-xl font-black text-slate-900 dark:text-white mt-1">
-              {userProgress?.examsCompleted || 0}{' '}
-              <span className="text-[11px] font-medium text-slate-400">/ {catalogStats.examsCount.toLocaleString()}</span>
-            </div>
-          </div>
-
-        </div>
+        </button>
       </div>
 
-      {/* Quick Entry to Smart Practice Corner */}
-      <button
-        type="button"
-        onClick={() => onNavigate('lab')}
-        className="w-full text-left rounded-2xl bg-gradient-to-r from-rose-50 via-white to-teal-50 dark:from-rose-950/30 dark:via-slate-900 dark:to-teal-950/30 border border-rose-200/80 dark:border-slate-700 hover:border-rose-400 p-4 sm:p-5 flex items-center justify-between gap-4 cursor-pointer transition-all shadow-2xs"
-      >
-        <div className="space-y-1">
-          <div className="text-xs font-black uppercase tracking-wider text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5" /> Góc Luyện Tập Thông Minh
-          </div>
-          <div className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white font-jp-serif">
-            Luyện nhấn giọng • Sơ đồ Kanji • Phát hiện lỗi sai • Từ dễ nhầm Hán–Việt • Đọc chữ Nhật thực tế
+      {/* Modal đổi Khiên Bảo Vệ Streak (mở từ thẻ Chuỗi trong Hero Banner) */}
+      {user && shieldModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Khiên Bảo Vệ Streak"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-sky-200 dark:border-slate-700 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
+                  <Shield className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                    Khiên Bảo Vệ Streak
+                  </h3>
+                  <p className="text-xs font-bold text-sky-700 dark:text-sky-300">
+                    Đang có: {user.streakFreezes || 0}/{MAX_STREAK_FREEZES} khiên • Ví: {user.activePoints || 0} pts
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng hộp đổi khiên"
+                onClick={() => setShieldModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Hệ thống tự động tiêu 1 khiên để giữ nguyên chuỗi ngày học nếu bạn lỡ nghỉ 1 ngày. Đổi bằng Điểm năng động (không trừ XP).
+            </p>
+
+            {shieldNotice && (
+              <div className={`p-3 rounded-xl text-xs font-bold border flex items-center gap-2 ${
+                shieldNotice.ok
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                  : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+              }`}>
+                {shieldNotice.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+                <span>{shieldNotice.text}</span>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShieldModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                onClick={handleBuyStreakFreeze}
+                disabled={buyingShield || (user.streakFreezes || 0) >= MAX_STREAK_FREEZES || (user.activePoints || 0) < STREAK_FREEZE_COST}
+                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>
+                  {(user.streakFreezes || 0) >= MAX_STREAK_FREEZES
+                    ? 'Đã tối đa (2/2)'
+                    : `Đổi 1 Khiên (${STREAK_FREEZE_COST} pts)`}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
-        <span className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-extrabold shrink-0">
-          Vào luyện
-        </span>
-      </button>
+      )}
 
       <HomeLeaderboardSection
         user={user}

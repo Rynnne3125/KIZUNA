@@ -9,6 +9,8 @@ import { JlptLevelKey, StudyMode, shuffleArray } from './vocabTypes';
 import { useVocabFlip } from './useVocabFlip';
 import { useVocabQuiz } from './useVocabQuiz';
 import { useVocabTyping } from './useVocabTyping';
+import { useVocabListening } from './useVocabListening';
+import { useVocabSpeaking } from './useVocabSpeaking';
 
 type FullscreenDocument = Document & {
   webkitFullscreenElement?: Element | null;
@@ -80,6 +82,28 @@ export function useVocabStudy() {
     onUnitCompleted: markUnitCompleted
   });
 
+  const listening = useVocabListening({
+    isActive: currentMode === 'listening',
+    unitVocabList,
+    isShuffle,
+    currentUserId,
+    selectedBook,
+    selectedUnit,
+    setSlideDirection,
+    onUnitCompleted: markUnitCompleted
+  });
+
+  const speaking = useVocabSpeaking({
+    isActive: currentMode === 'speaking',
+    unitVocabList,
+    isShuffle,
+    currentUserId,
+    selectedBook,
+    selectedUnit,
+    setSlideDirection,
+    onUnitCompleted: markUnitCompleted
+  });
+
   const speakJapanese = useCallback((text: string) => {
     soundService.speakJapanese(text);
   }, []);
@@ -101,6 +125,8 @@ export function useVocabStudy() {
   const { resetFlipForWords, applyFlipOrder, handleFlipCard, handleMarkFlipResult } = flip;
   const { resetQuizForWords, handleSkipQuizQuestion, handleNextQuizQuestion } = quiz;
   const { resetTypingForWords, handleSkipTypingCard, handleNextTypingQuestion } = typing;
+  const { resetListeningForWords, handleSkipQuestion: handleSkipListening, handleNextQuestion: handleNextListening } = listening;
+  const { resetSpeakingForWords } = speaking;
 
   // Tải từ vựng khi chọn Unit
   useEffect(() => {
@@ -122,6 +148,8 @@ export function useVocabStudy() {
         resetFlipForWords(studyWords);
         resetQuizForWords(studyWords);
         resetTypingForWords(studyWords);
+        resetListeningForWords(studyWords);
+        resetSpeakingForWords(studyWords);
       } catch (err) {
         console.error('Lỗi tải từ vựng:', err);
       } finally {
@@ -130,7 +158,7 @@ export function useVocabStudy() {
     }
 
     loadUnitWords();
-  }, [selectedBook, selectedUnit, resetFlipForWords, resetQuizForWords, resetTypingForWords]);
+  }, [selectedBook, selectedUnit, resetFlipForWords, resetQuizForWords, resetTypingForWords, resetListeningForWords, resetSpeakingForWords]);
 
   const handleSelectLevel = useCallback((lvl: JlptLevelKey) => {
     setSelectedLevel(lvl);
@@ -177,8 +205,12 @@ export function useVocabStudy() {
       resetQuizForWords(nextList);
     } else if (currentMode === 'typing') {
       resetTypingForWords(nextList);
+    } else if (currentMode === 'listening') {
+      resetListeningForWords(nextList);
+    } else if (currentMode === 'speaking') {
+      resetSpeakingForWords(nextList);
     }
-  }, [isShuffle, unitVocabList, currentMode, applyFlipOrder, resetQuizForWords, resetTypingForWords]);
+  }, [isShuffle, unitVocabList, currentMode, applyFlipOrder, resetQuizForWords, resetTypingForWords, resetListeningForWords, resetSpeakingForWords]);
 
   const handleToggleShuffle = useCallback(() => {
     handleSetShuffle();
@@ -192,8 +224,12 @@ export function useVocabStudy() {
       resetQuizForWords(shuffled);
     } else if (currentMode === 'typing') {
       resetTypingForWords(shuffled);
+    } else if (currentMode === 'listening') {
+      resetListeningForWords(shuffled);
+    } else if (currentMode === 'speaking') {
+      resetSpeakingForWords(shuffled);
     }
-  }, [unitVocabList, currentMode, applyFlipOrder, resetQuizForWords, resetTypingForWords]);
+  }, [unitVocabList, currentMode, applyFlipOrder, resetQuizForWords, resetTypingForWords, resetListeningForWords, resetSpeakingForWords]);
 
   const toggleFullscreen = useCallback(() => {
     const doc = document as FullscreenDocument;
@@ -307,6 +343,20 @@ export function useVocabStudy() {
           e.preventDefault();
           handleNextTypingQuestion();
         }
+      } else if (currentMode === 'listening' && !listening.finished) {
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          if (!listening.answerChecked) {
+            handleSkipListening();
+          } else {
+            handleNextListening();
+          }
+          return;
+        }
+        if (listening.answerChecked && e.key === 'Enter') {
+          e.preventDefault();
+          handleNextListening();
+        }
       }
     };
 
@@ -320,6 +370,8 @@ export function useVocabStudy() {
     quiz.quizAnswerChecked,
     typing.typingFinished,
     typing.typingAnswerChecked,
+    listening.finished,
+    listening.answerChecked,
     isFullscreen,
     toggleFullscreen,
     handleToggleShuffle,
@@ -328,7 +380,9 @@ export function useVocabStudy() {
     handleSkipQuizQuestion,
     handleNextQuizQuestion,
     handleSkipTypingCard,
-    handleNextTypingQuestion
+    handleNextTypingQuestion,
+    handleSkipListening,
+    handleNextListening
   ]);
 
   const filteredList = useMemo(() => {
@@ -372,6 +426,8 @@ export function useVocabStudy() {
     toggleFullscreen,
     flip,
     quiz,
-    typing
+    typing,
+    listening,
+    speaking
   };
 }

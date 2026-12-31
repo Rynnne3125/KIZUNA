@@ -264,14 +264,113 @@ paths:
     post:
       tags: [AI]
       security: [{ bearerAuth: [] }]
-      summary: Process one conversational turn in multi-turn stateful roleplay (Quest 4 Beta)
+      summary: Process one conversational turn in Quest 4 1-on-1 Japanese roleplay (Gemini, optional local LLM/Ollama, or Kuromoji tutor fallback)
       responses:
         '200':
-          description: Dynamic partner reply, updated goals, turn score, and finalSummary when completed
+          description: Contextual Japanese reply, reading, Vietnamese meaning, coaching feedback, betterPhrasingJp/Vi, nextHintJp/Vi, updated goals, turn score, and finalSummary when completed
         '401':
           description: Missing or invalid JWT bearer token
         '503':
-          description: AI Sensei disabled by system settings
+          description: AI conversation tutor disabled by system settings
+  /api/v1/ai/sensei/sample-dialogue:
+    post:
+      tags: [AI]
+      security: [{ bearerAuth: [] }]
+      summary: Generate or fetch a cached 4-6 line female/male sample Japanese dialogue grounded in a milestone's vocabulary and grammar
+      responses:
+        '200':
+          description: Sample dialogue lines with speaker gender, textJp, readingJp, meaningVi, focusTag, and coachMode
+        '400':
+          description: Validation error (missing milestoneId)
+        '401':
+          description: Missing or invalid JWT bearer token
+        '503':
+          description: Conversation practice disabled by system settings
+  /api/v1/user/practice-sessions:
+    post:
+      tags: [User]
+      security: [{ bearerAuth: [] }]
+      summary: Save a lightweight practice session summary (Listening, Speaking, Vocab/Kanji Writing, Roleplay)
+      responses:
+        '201':
+          description: Session saved under authenticated user's id
+        '400':
+          description: Validation error
+        '401':
+          description: Missing or invalid JWT bearer token
+  /api/v1/user/practice-sessions/me:
+    get:
+      tags: [User]
+      security: [{ bearerAuth: [] }]
+      summary: List the authenticated learner's recent practice sessions
+      responses:
+        '200':
+          description: Recent practice sessions returned
+        '401':
+          description: Missing or invalid JWT bearer token
+  /api/v1/admin/practice/overview:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Practice overview KPIs, top weak items, sample dialogue cache count, TTS/VOICEVOX and AI status
+      responses:
+        '200':
+          description: Overview returned
+        '403':
+          description: Requires ADMIN role
+  /api/v1/admin/practice/sample-dialogues:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: List cached and admin-curated Quest 4 sample dialogues (`sample_dialogue_cache`)
+      responses:
+        '200':
+          description: List returned
+    post:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Create a locked admin-curated Quest 4 sample dialogue
+      responses:
+        '201':
+          description: Created and cached
+  /api/v1/admin/practice/sample-dialogues/{id}:
+    put:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Update a cached or admin-curated sample dialogue and sync RAM cache
+      responses:
+        '200':
+          description: Updated
+    delete:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Delete a cached sample dialogue entry
+      responses:
+        '200':
+          description: Deleted
+  /api/v1/admin/practice/sessions:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: List learner practice sessions filtered by skill or search
+      responses:
+        '200':
+          description: Sessions returned
+  /api/v1/admin/practice/sessions/{id}:
+    put:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Moderate/update a practice session's title, score, notes, or weak items
+      responses:
+        '200':
+          description: Updated
+    delete:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Delete a practice session entry
+      responses:
+        '200':
+          description: Deleted
   /api/v1/ai/appeals:
     post:
       tags: [AI]
@@ -370,15 +469,31 @@ paths:
     get:
       tags: [User SRS]
       security: [{ bearerAuth: [] }]
-      summary: Get due SM-2 spaced repetition items
+      summary: Get due FSRS-5/SM-2 spaced repetition items (including newly saved and unlearned cards)
       responses:
         '200':
           description: Due SRS items
-  /api/v1/user/srs/{itemId}/review:
+  /api/v1/user/srs/all:
+    get:
+      tags: [User SRS]
+      security: [{ bearerAuth: [] }]
+      summary: Get all saved and reviewed SRS cards for the current user
+      responses:
+        '200':
+          description: All user SRS items
+  /api/v1/user/srs/save:
     post:
       tags: [User SRS]
       security: [{ bearerAuth: [] }]
-      summary: Submit SM-2 recall quality rating (0-5)
+      summary: Save a vocabulary, grammar, or kanji card (or mark it UNLEARNED) into the HomePage SRS review queue
+      responses:
+        '200':
+          description: Saved SRS item
+  /api/v1/user/srs/{itemId}:
+    delete:
+      tags: [User SRS]
+      security: [{ bearerAuth: [] }]
+      summary: Remove a card from the learner's saved SRS review queue
       parameters:
         - name: itemId
           in: path
@@ -386,7 +501,20 @@ paths:
           schema: { type: string }
       responses:
         '200':
-          description: Updated SM-2 schedule
+          description: Removed SRS item ID
+  /api/v1/user/srs/{itemId}/review:
+    post:
+      tags: [User SRS]
+      security: [{ bearerAuth: [] }]
+      summary: Submit FSRS-5/SM-2 recall quality rating (0-5)
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Updated SRS schedule
   /api/v1/admin/stages:
     get:
       tags: [Admin Curriculum]

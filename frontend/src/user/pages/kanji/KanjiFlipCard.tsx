@@ -2,6 +2,8 @@ import React from 'react';
 import { Lightbulb, Volume2 } from 'lucide-react';
 import { KanjiItem } from '../../types/kizuna';
 import { SakuraFallingBackground } from '../../components/SakuraFallingBackground';
+import { SaveToSrsButton } from '../../components/SaveToSrsButton';
+import { isCardFailed, type SavedSrsCard } from '../../services/savedCardsService';
 import { JlptLevelKey } from './kanjiConstants';
 
 interface KanjiFlipCardProps {
@@ -17,6 +19,9 @@ interface KanjiFlipCardProps {
   onPointerUp: (e: React.PointerEvent) => void;
   onPointerCancel: () => void;
   onSpeak: (text: string) => void;
+  savedCard?: SavedSrsCard;
+  saveBusy?: boolean;
+  onToggleSave: () => void;
 }
 
 export const KanjiFlipCard: React.FC<KanjiFlipCardProps> = ({
@@ -31,7 +36,10 @@ export const KanjiFlipCard: React.FC<KanjiFlipCardProps> = ({
   onPointerMove,
   onPointerUp,
   onPointerCancel,
-  onSpeak
+  onSpeak,
+  savedCard,
+  saveBusy = false,
+  onToggleSave
 }) => {
   return (
     <div
@@ -144,19 +152,23 @@ export const KanjiFlipCard: React.FC<KanjiFlipCardProps> = ({
             1 · 復習 (ÔN TẬP CHỮ HÁN)
           </span>
 
-          <span style={{
-            position: 'absolute',
-            top: 16,
-            right: 16,
-            fontSize: 12,
-            color: '#78716c',
-            background: 'rgba(244, 242, 238, 0.9)',
-            padding: '2px 8px',
-            borderRadius: 12,
-            zIndex: 2
-          }}>
-            {item.strokeCount} nét
-          </span>
+          <div style={{ position: 'absolute', top: 16, right: 16, zIndex: 2, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <SaveToSrsButton
+              saved={Boolean(savedCard)}
+              isUnlearned={savedCard ? isCardFailed(savedCard) : false}
+              busy={saveBusy}
+              onClick={onToggleSave}
+            />
+            <span style={{
+              fontSize: 12,
+              color: '#78716c',
+              background: 'rgba(244, 242, 238, 0.9)',
+              padding: '2px 8px',
+              borderRadius: 12
+            }}>
+              {item.strokeCount} nét
+            </span>
+          </div>
 
           <div style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
             <div style={{
@@ -219,13 +231,22 @@ export const KanjiFlipCard: React.FC<KanjiFlipCardProps> = ({
           }}
         >
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
               <span style={{ fontSize: 12, fontWeight: 700, color: '#c53d32' }}>
                 Cấp độ: {selectedLevel}
               </span>
-              <span style={{ fontSize: 12, color: '#78716c' }}>
-                Bộ: <strong>{item.radicals || '—'}</strong>
-              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <SaveToSrsButton
+                  compact
+                  saved={Boolean(savedCard)}
+                  isUnlearned={savedCard ? isCardFailed(savedCard) : false}
+                  busy={saveBusy}
+                  onClick={onToggleSave}
+                />
+                <span style={{ fontSize: 12, color: '#78716c' }}>
+                  Bộ: <strong>{item.radicals || '—'}</strong>
+                </span>
+              </div>
             </div>
 
             <div style={{ textAlign: 'center', marginBottom: 12 }}>

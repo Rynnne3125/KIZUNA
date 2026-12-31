@@ -87,6 +87,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/placement/assessment").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/ai/sensei/evaluate").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/ai/sensei/roleplay-turn").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/ai/sensei/sample-dialogue").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/ai/exam/explain").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/ai/lesson-challenge").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/ai/daily-quest/generate").authenticated()
@@ -107,6 +108,8 @@ public class SecurityConfig {
 
                         // Role-based authorization
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/user/srs/**").hasAnyRole("USER", "ADMIN")
+                        .requestMatchers("/api/v1/user/practice-sessions/**").hasAnyRole("USER", "ADMIN")
                         .requestMatchers("/api/v1/user/**").hasRole("USER")
 
                         // Any other request requires authentication

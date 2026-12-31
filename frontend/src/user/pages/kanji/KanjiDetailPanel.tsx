@@ -1,20 +1,32 @@
 import React from 'react';
 import { BookOpen, Layers, Lightbulb, PenTool, Sparkles, Volume2 } from 'lucide-react';
+import { useTheme } from '../../hooks/useTheme';
 import { KanjiItem } from '../../types/kizuna';
 import { JlptLevelKey, RADICAL_INFO } from './kanjiConstants';
 import { KanjiStrokeBox } from './KanjiStrokeBox';
+import { SaveToSrsButton } from '../../components/SaveToSrsButton';
+import { isCardFailed, type SavedSrsCard } from '../../services/savedCardsService';
 
 interface KanjiDetailPanelProps {
   selectedKanji: KanjiItem | null;
   selectedLevel: JlptLevelKey;
   onSpeak: (text: string) => void;
+  onPracticeWriting?: (item: KanjiItem) => void;
+  savedCard?: SavedSrsCard;
+  saveBusy?: boolean;
+  onToggleSave?: () => void;
 }
 
 export const KanjiDetailPanel: React.FC<KanjiDetailPanelProps> = ({
   selectedKanji,
   selectedLevel,
-  onSpeak
+  onSpeak,
+  onPracticeWriting,
+  savedCard,
+  saveBusy = false,
+  onToggleSave
 }) => {
+  const { isDark } = useTheme();
   if (!selectedKanji) {
     return (
       <div style={{
@@ -73,7 +85,7 @@ export const KanjiDetailPanel: React.FC<KanjiDetailPanelProps> = ({
             {selectedKanji.kanji}
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <h3 style={{ fontSize: 24, fontWeight: 900, color: '#c53d32', margin: 0 }}>
                 {selectedKanji.sinoVietnamese}
               </h3>
@@ -97,6 +109,14 @@ export const KanjiDetailPanel: React.FC<KanjiDetailPanelProps> = ({
                 <Volume2 style={{ width: 14, height: 14 }} />
                 <span>Phát âm</span>
               </button>
+              {onToggleSave && (
+                <SaveToSrsButton
+                  saved={Boolean(savedCard)}
+                  isUnlearned={savedCard ? isCardFailed(savedCard) : false}
+                  busy={saveBusy}
+                  onClick={onToggleSave}
+                />
+              )}
             </div>
             <div style={{ fontSize: 16, color: '#2d6d4b', fontWeight: 700, marginTop: 4 }}>
               {selectedKanji.vietnameseMeaning || selectedKanji.meaning_vi}
@@ -108,7 +128,7 @@ export const KanjiDetailPanel: React.FC<KanjiDetailPanelProps> = ({
         </div>
       </div>
 
-      {/* 2. Cách viết chữ Hán & Thứ tự từng nét vẽ (KanjiStrokeBox phóng to 260px, không kẻ nét giữa, đường đỏ nổi bật) */}
+      {/* 2. Xem thứ tự từng nét vẽ (phần tự tập viết tay đã tách sang tab bài tập "3 Luyện viết") */}
       <div>
         <div style={{
           fontSize: 12,
@@ -119,10 +139,34 @@ export const KanjiDetailPanel: React.FC<KanjiDetailPanelProps> = ({
           letterSpacing: '0.6px',
           display: 'flex',
           alignItems: 'center',
-          gap: 6
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 8
         }}>
-          <PenTool style={{ width: 14, height: 14, color: '#c53d32' }} />
-          <span>Cách Viết & Thứ Tự Từng Nét Vẽ</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <PenTool style={{ width: 14, height: 14, color: '#c53d32' }} />
+            <span>Thứ Tự Từng Nét Vẽ</span>
+          </div>
+          {onPracticeWriting && (
+            <button
+              type="button"
+              onClick={() => onPracticeWriting(selectedKanji)}
+              style={{
+                padding: '4px 10px',
+                borderRadius: 8,
+                fontSize: 11.5,
+                fontWeight: 800,
+                textTransform: 'none',
+                letterSpacing: 0,
+                border: isDark ? '1px solid rgba(251, 191, 36, 0.45)' : '1px solid #f59e0b',
+                background: isDark ? 'rgba(180, 83, 9, 0.25)' : '#fef3c7',
+                color: isDark ? '#fcd34d' : '#92400e',
+                cursor: 'pointer'
+              }}
+            >
+              Mở bài tập Luyện viết →
+            </button>
+          )}
         </div>
         <KanjiStrokeBox kanji={selectedKanji.kanji} strokeCount={selectedKanji.strokeCount} />
       </div>

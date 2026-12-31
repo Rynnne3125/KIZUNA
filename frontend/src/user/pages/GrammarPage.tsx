@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React from 'react';
 import { GRAMMAR_PAGE_STYLES } from './grammar/grammarStyles';
 import { useGrammarStudy } from './grammar/useGrammarStudy';
 import { GrammarBookGrid, GrammarHeader, GrammarUnitGrid } from './grammar/GrammarSelectionViews';
@@ -6,10 +6,12 @@ import { GrammarUnitHeader } from './grammar/GrammarUnitHeader';
 import { GrammarListView } from './grammar/GrammarListView';
 import { GrammarFlipView } from './grammar/GrammarFlipView';
 import { GrammarQuizView } from './grammar/GrammarQuizView';
-import { AiLessonChallengeModal } from '../components/AiLessonChallengeModal';
+import { useSavedCards } from '../hooks/useSavedCards';
+import { buildGrammarCardPayload } from '../services/savedCardsService';
+import type { GrammarItem } from '../types/kizuna';
 
 export const GrammarPage: React.FC = () => {
-  const [aiChallengeOpen, setAiChallengeOpen] = useState(false);
+  const savedCards = useSavedCards();
   const {
     selectedLevel,
     selectedBook,
@@ -71,18 +73,9 @@ export const GrammarPage: React.FC = () => {
     restartWrongOrSkippedQuiz
   } = useGrammarStudy();
 
-  const challengeItems = useMemo(
-    () =>
-      unitGrammarList.map(g => ({
-        term: g.pattern,
-        reading: g.structure || '',
-        meaning: g.titleVi,
-        exampleJp: g.masterExampleJp || g.examples?.[0]?.sentence || '',
-        exampleVi: g.masterExampleVi || g.examples?.[0]?.translation || '',
-        explanation: g.explanation || ''
-      })),
-    [unitGrammarList]
-  );
+  const handleToggleSaveGrammar = (item: GrammarItem) => {
+    void savedCards.toggleSave(buildGrammarCardPayload(item, 'SAVED', selectedLevel));
+  };
 
   return (
     <div className="kizuna-grammar-page" style={{
@@ -140,7 +133,6 @@ export const GrammarPage: React.FC = () => {
               setCurrentMode('quiz');
               restartAllQuiz();
             }}
-            onOpenAiChallenge={() => setAiChallengeOpen(true)}
           />
 
           {loadingUnit ? (
@@ -157,6 +149,12 @@ export const GrammarPage: React.FC = () => {
             </div>
           ) : (
             <>
+              {savedCards.error && (
+                <div className="mb-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                  {savedCards.error}
+                </div>
+              )}
+
               {/* CHẾ ĐỘ 0: DANH SÁCH MẪU CÂU NGỮ PHÁP (6 THÀNH PHẦN HOÀN CHỈNH) */}
               {currentMode === 'list' && (
                 <GrammarListView
@@ -166,6 +164,9 @@ export const GrammarPage: React.FC = () => {
                   onSearchChange={setSearchTerm}
                   onToggleExpand={itemId => setExpandedItemId(prev => (prev === itemId ? null : itemId))}
                   onSpeakJapanese={speakJapanese}
+                  savedMap={savedCards.savedMap}
+                  busyIds={savedCards.busyIds}
+                  onToggleSave={handleToggleSaveGrammar}
                 />
               )}
 
@@ -196,6 +197,9 @@ export const GrammarPage: React.FC = () => {
                   onRestartUnlearned={restartUnlearnedFlip}
                   onRestartAll={restartAllFlip}
                   onSpeakJapanese={speakJapanese}
+                  savedMap={savedCards.savedMap}
+                  busyIds={savedCards.busyIds}
+                  onToggleSave={handleToggleSaveGrammar}
                 />
               )}
 
@@ -227,17 +231,6 @@ export const GrammarPage: React.FC = () => {
               )}
             </>
           )}
-
-          <AiLessonChallengeModal
-            isOpen={aiChallengeOpen}
-            kind="GRAMMAR"
-            level={selectedLevel}
-            bookName={selectedBook.bookName}
-            unitTitle={selectedUnit.unitTitle}
-            items={challengeItems}
-            onClose={() => setAiChallengeOpen(false)}
-            onSpeakJapanese={speakJapanese}
-          />
         </div>
       )}
     </div>

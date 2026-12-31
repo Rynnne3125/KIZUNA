@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class AiRuntimeConfig {
     private String model = "gemini-3.5-flash-lite";
-    private String advancedModel = "gemini-2.5-flash";
+    private String advancedModel = "gemini-3.5-flash-lite";
     private int dailyLimit = 100;
     private int perUserDailyLimit = 25;
     private int timeoutSeconds = 5;

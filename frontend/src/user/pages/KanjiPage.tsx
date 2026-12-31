@@ -1,12 +1,18 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { KANJI_PAGE_CSS } from './kanji/kanjiStyles';
 import { KanjiHeader } from './kanji/KanjiHeader';
 import { KanjiListView } from './kanji/KanjiListView';
 import { KanjiFlipView } from './kanji/KanjiFlipView';
 import { KanjiQuizView } from './kanji/KanjiQuizView';
+import { KanjiWritingView } from './kanji/KanjiWritingView';
 import { useKanjiStudy } from './kanji/useKanjiStudy';
+import { useSavedCards } from '../hooks/useSavedCards';
+import { buildKanjiCardPayload } from '../services/savedCardsService';
+import type { KanjiItem } from '../types/kizuna';
 
 export const KanjiPage: React.FC = () => {
+  const savedCards = useSavedCards();
+  const [writingInitialKanjiId, setWritingInitialKanjiId] = useState<string | null>(null);
   const {
     selectedLevel,
     levelKanjiList,
@@ -39,6 +45,10 @@ export const KanjiPage: React.FC = () => {
     toggleFullscreen
   } = useKanjiStudy();
 
+  const handleToggleSaveKanji = (item: KanjiItem) => {
+    void savedCards.toggleSave(buildKanjiCardPayload(item, 'SAVED', selectedLevel));
+  };
+
   return (
     <div className="kizuna-kanji-page" style={{
       maxWidth: 1040,
@@ -65,6 +75,10 @@ export const KanjiPage: React.FC = () => {
           setCurrentMode('quiz');
           quiz.initQuizMode();
         }}
+        onSelectWritingMode={() => {
+          setWritingInitialKanjiId(selectedKanji?.id || null);
+          setCurrentMode('writing');
+        }}
       />
 
       {loadingLevel ? (
@@ -83,6 +97,12 @@ export const KanjiPage: React.FC = () => {
         </div>
       ) : (
         <>
+          {savedCards.error && (
+            <div className="mb-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+              {savedCards.error}
+            </div>
+          )}
+
           {/* CHẾ ĐỘ 0: DANH SÁCH CHỮ HÁN THEO PHÂN TRANG (40 CHỮ / TRANG) */}
           {currentMode === 'list' && (
             <KanjiListView
@@ -96,7 +116,15 @@ export const KanjiPage: React.FC = () => {
               selectedLevel={selectedLevel}
               onPageChange={handlePageChange}
               onSelectKanji={setSelectedKanji}
+              onPracticeWriting={item => {
+                setSelectedKanji(item);
+                setWritingInitialKanjiId(item.id);
+                setCurrentMode('writing');
+              }}
               onSpeak={speakJapanese}
+              savedMap={savedCards.savedMap}
+              busyIds={savedCards.busyIds}
+              onToggleSave={handleToggleSaveKanji}
             />
           )}
 
@@ -132,6 +160,9 @@ export const KanjiPage: React.FC = () => {
               onRestartUnlearned={flip.restartUnlearnedFlip}
               onRestartAll={flip.restartAllFlip}
               onSpeak={speakJapanese}
+              savedMap={savedCards.savedMap}
+              busyIds={savedCards.busyIds}
+              onToggleSave={handleToggleSaveKanji}
             />
           )}
 
@@ -162,6 +193,27 @@ export const KanjiPage: React.FC = () => {
               onRestartWrongOrSkipped={quiz.restartWrongOrSkippedQuiz}
               onRestartAll={quiz.restartAllQuiz}
               onSpeak={speakJapanese}
+            />
+          )}
+
+          {/* CHẾ ĐỘ 3: DẠNG 3 - LUYỆN VIẾT TAY (Mẫu quan sát chi tiết + Bảng chấm nét offline) */}
+          {currentMode === 'writing' && (
+            <KanjiWritingView
+              studyScope={studyScope}
+              selectedLevel={selectedLevel}
+              activePage={activePage}
+              currentPageCount={currentPageItems.length}
+              filteredCount={filteredList.length}
+              activeStudyPool={activeStudyPool}
+              initialKanjiId={writingInitialKanjiId}
+              onChangeScope={scope => {
+                setWritingInitialKanjiId(null);
+                handleChangeFlipScope(scope);
+              }}
+              onSpeak={speakJapanese}
+              savedMap={savedCards.savedMap}
+              busyIds={savedCards.busyIds}
+              onToggleSave={handleToggleSaveKanji}
             />
           )}
         </>

@@ -132,9 +132,38 @@ public class ImmersionService {
 
     public UserSrsItem saveWordToSrs(String userId, String vocabId, String surface) {
         String resolvedId = (vocabId != null && !vocabId.isBlank()) ? vocabId.trim() : "imm_" + (surface != null ? surface.hashCode() : 0);
-        UserSrsItem item = userSrsRepository.findByUserIdAndItemId(userId, resolvedId)
-                .orElse(new UserSrsItem(userId, "VOCABULARY", resolvedId));
-        Fsrs5Scheduler.applyReview(item, 3, System.currentTimeMillis());
+        long nowMs = System.currentTimeMillis();
+        UserSrsItem item = userSrsRepository.findByUserIdAndItemId(userId, resolvedId).orElse(null);
+        if (item == null) {
+            item = new UserSrsItem(userId, "VOCABULARY", resolvedId);
+            item.setAlgorithm(Fsrs5Scheduler.ALGORITHM_FSRS5);
+            // Queue saved word for review today without prematurely marking it as KNOWN (repetitionLevel stays 0).
+            item.setRepetitionLevel(0);
+            item.setFailedQueue(false);
+            item.setLearningStep(0);
+            item.setNextReviewDate(nowMs);
+            item.setCreatedAt(nowMs);
+            item.setSource("IMMERSION");
+        } else {
+            if (item.getCreatedAt() == null) item.setCreatedAt(nowMs);
+            if (item.getSource() == null || item.getSource().isBlank()) item.setSource("IMMERSION");
+            if (item.getNextReviewDate() == null) item.setNextReviewDate(nowMs);
+        }
+
+        VocabularyItem v = (vocabId != null && !vocabId.isBlank())
+                ? curriculumRepository.getVocabularyById(vocabId.trim()).orElse(null)
+                : null;
+        if (v != null) {
+            if (item.getTitle() == null || item.getTitle().isBlank()) item.setTitle(v.getTerm());
+            if (item.getSubtitle() == null || item.getSubtitle().isBlank()) item.setSubtitle(v.getReading());
+            if (item.getMeaningVi() == null || item.getMeaningVi().isBlank()) item.setMeaningVi(v.getVietnameseMeaning());
+            if (item.getExampleJp() == null || item.getExampleJp().isBlank()) item.setExampleJp(v.getExampleSentenceJp());
+            if (item.getExampleVi() == null || item.getExampleVi().isBlank()) item.setExampleVi(v.getExampleSentenceVi());
+            if (item.getLevel() == null || item.getLevel().isBlank()) item.setLevel(v.getLevel());
+        } else if ((item.getTitle() == null || item.getTitle().isBlank()) && surface != null && !surface.isBlank()) {
+            item.setTitle(surface.trim());
+        }
+
         return userSrsRepository.save(item);
     }
 

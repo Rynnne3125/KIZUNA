@@ -11,6 +11,8 @@ import {
   Volume2
 } from 'lucide-react';
 import { GrammarItem } from '../../types/kizuna';
+import { SaveToSrsButton } from '../../components/SaveToSrsButton';
+import { isCardFailed, type SavedSrsCard } from '../../services/savedCardsService';
 
 interface GrammarListViewProps {
   filteredList: GrammarItem[];
@@ -19,6 +21,9 @@ interface GrammarListViewProps {
   onSearchChange: (value: string) => void;
   onToggleExpand: (itemId: string) => void;
   onSpeakJapanese: (text: string) => void;
+  savedMap: Map<string, SavedSrsCard>;
+  busyIds: Set<string>;
+  onToggleSave: (item: GrammarItem) => void;
 }
 
 export const GrammarListView: React.FC<GrammarListViewProps> = ({
@@ -27,7 +32,10 @@ export const GrammarListView: React.FC<GrammarListViewProps> = ({
   expandedItemId,
   onSearchChange,
   onToggleExpand,
-  onSpeakJapanese
+  onSpeakJapanese,
+  savedMap,
+  busyIds,
+  onToggleSave
 }) => (
   <div>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
@@ -111,6 +119,13 @@ export const GrammarListView: React.FC<GrammarListViewProps> = ({
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <SaveToSrsButton
+                  compact
+                  saved={savedMap.has(item.id)}
+                  isUnlearned={savedMap.get(item.id) ? isCardFailed(savedMap.get(item.id)!) : false}
+                  busy={busyIds.has(item.id)}
+                  onClick={() => onToggleSave(item)}
+                />
                 <button
                   onClick={e => {
                     e.stopPropagation();

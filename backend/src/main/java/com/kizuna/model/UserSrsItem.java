@@ -19,6 +19,15 @@ public class UserSrsItem {
     private double retrievability = 0.0;
     private int learningStep = 0;
     private Long lastReviewAt;
+    // Optional learner-saved card metadata snapshot for unified HomePage SRS review
+    private String source; // SAVED, UNLEARNED, KNOWLEDGE_GRAPH, IMMERSION
+    private String title;
+    private String subtitle;
+    private String meaningVi;
+    private String exampleJp;
+    private String exampleVi;
+    private String level;
+    private Long createdAt;
 
     public UserSrsItem() {}
 
@@ -80,4 +89,28 @@ public class UserSrsItem {
 
     public Long getLastReviewAt() { return lastReviewAt; }
     public void setLastReviewAt(Long lastReviewAt) { this.lastReviewAt = lastReviewAt; }
+
+    public String getSource() { return source; }
+    public void setSource(String source) { this.source = source; }
+
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+
+    public String getSubtitle() { return subtitle; }
+    public void setSubtitle(String subtitle) { this.subtitle = subtitle; }
+
+    public String getMeaningVi() { return meaningVi; }
+    public void setMeaningVi(String meaningVi) { this.meaningVi = meaningVi; }
+
+    public String getExampleJp() { return exampleJp; }
+    public void setExampleJp(String exampleJp) { this.exampleJp = exampleJp; }
+
+    public String getExampleVi() { return exampleVi; }
+    public void setExampleVi(String exampleVi) { this.exampleVi = exampleVi; }
+
+    public String getLevel() { return level; }
+    public void setLevel(String level) { this.level = level; }
+
+    public Long getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Long createdAt) { this.createdAt = createdAt; }
 }

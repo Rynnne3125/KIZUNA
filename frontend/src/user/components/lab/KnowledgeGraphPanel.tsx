@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BookmarkPlus, Check, Network, RefreshCw, Sparkles, Volume2 } from 'lucide-react';
 import { fetchWithBackendJwt, formatBackendErrorMessage } from '../../services/backendFetch';
+import { useSavedCards } from '../../hooks/useSavedCards';
 import { soundService } from '../../services/soundService';
 
 interface RelatedVocabDetail {
@@ -45,10 +46,10 @@ interface GraphPayload {
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 export const KnowledgeGraphPanel: React.FC = () => {
+  const savedCards = useSavedCards();
   const [data, setData] = useState<GraphPayload | null>(null);
   const [selected, setSelected] = useState<GraphPriorityNode | null>(null);
   const [activeVocab, setActiveVocab] = useState<RelatedVocabDetail | null>(null);
-  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -84,22 +85,19 @@ export const KnowledgeGraphPanel: React.FC = () => {
 
   const handleSaveVocab = async (v: RelatedVocabDetail) => {
     setErrorMsg(null);
-    try {
-      const res = await fetchWithBackendJwt(`${API_BASE_URL}/api/v1/immersion/save-word`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ vocabId: v.id, surface: v.term })
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setSavedIds(prev => new Set(prev).add(v.id));
-    } catch (err) {
-      setErrorMsg(
-        formatBackendErrorMessage(
-          err,
-          'Phiên xác thực máy chủ (Backend JWT) đã hết hạn. Vui lòng đăng xuất và đăng nhập lại để lưu từ vựng.',
-          'lưu từ vựng'
-        )
-      );
+    const ok = await savedCards.toggleSave({
+      itemId: v.id,
+      itemType: 'VOCABULARY',
+      source: 'KNOWLEDGE_GRAPH',
+      title: v.term,
+      subtitle: v.reading || v.sinoVietnamese || '',
+      meaningVi: v.meaningVi || '',
+      exampleJp: v.exampleJp || '',
+      exampleVi: v.exampleVi || '',
+      level: v.level || ''
+    });
+    if (!ok && savedCards.error) {
+      setErrorMsg(savedCards.error);
     }
   };
 
@@ -269,7 +267,8 @@ export const KnowledgeGraphPanel: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {selected.relatedVocabDetails.map(v => {
-                    const isSaved = savedIds.has(v.id);
+                    const isSaved = savedCards.isSaved(v.id);
+                    const isBusy = savedCards.busyIds.has(v.id);
                     const isFocus = activeVocab?.id === v.id;
                     return (
                       <div
@@ -315,12 +314,15 @@ export const KnowledgeGraphPanel: React.FC = () => {
                         <div className="pt-1 flex justify-end">
                           <button
                             type="button"
-                            disabled={isSaved}
+                            disabled={isBusy}
                             onClick={e => {
                               e.stopPropagation();
                               void handleSaveVocab(v);
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            title={isSaved ? 'Đã lưu vào mục Ôn tập trên Trang chủ — bấm để bỏ lưu' : 'Lưu vào mục Ôn tập trên Trang chủ'}
+                            className={`px-2.5 py-1 rounded-lg text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60 ${
+                              isSaved ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-teal-600 hover:bg-teal-700'
+                            }`}
                           >
                             {isSaved ? <><Check className="w-3 h-3" /> Đã lưu ôn sau</> : <><BookmarkPlus className="w-3 h-3" /> Lưu để ôn sau</>}
                           </button>

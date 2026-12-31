@@ -2,6 +2,7 @@ package com.kizuna.controller;
 
 import com.kizuna.common.ApiResponse;
 import com.kizuna.dto.request.SrsReviewRequest;
+import com.kizuna.dto.request.SrsSaveRequest;
 import com.kizuna.model.UserSrsItem;
 import com.kizuna.security.UserPrincipal;
 import com.kizuna.service.SpacedRepetitionService;
@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 /**
- * Learner SM-2 spaced-repetition endpoints for fetching due cards and recording recall reviews.
+ * Learner spaced-repetition endpoints for saving cards, fetching due/all cards, deleting saved cards, and recording recall reviews.
  */
 @RestController
 @RequestMapping("/api/v1/user/srs")
@@ -25,7 +26,7 @@ public class UserSrsController {
         this.spacedRepetitionService = spacedRepetitionService;
     }
 
-    // 1. Lấy danh sách thẻ SRS đến hạn ôn tập hôm nay
+    // 1. Lấy danh sách thẻ SRS đến hạn ôn tập hôm nay (bao gồm thẻ mới lưu & thẻ chưa thuộc)
     @GetMapping("/today")
     public ResponseEntity<ApiResponse<List<UserSrsItem>>> getDueItemsToday(
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -33,7 +34,7 @@ public class UserSrsController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thẻ cần ôn tập hôm nay thành công", items));
     }
 
-    // 2. Gửi kết quả đánh giá thẻ (0-5 sao) theo thuật toán SM-2
+    // 2. Gửi kết quả đánh giá thẻ (0-5 sao) theo thuật toán FSRS-5 hoặc SM-2
     @PostMapping("/{itemId}/review")
     public ResponseEntity<ApiResponse<UserSrsItem>> reviewItem(
             @AuthenticationPrincipal UserPrincipal principal,
@@ -49,5 +50,23 @@ public class UserSrsController {
             @AuthenticationPrincipal UserPrincipal principal) {
         List<UserSrsItem> items = spacedRepetitionService.getAllUserItems(principal.getId());
         return ResponseEntity.ok(ApiResponse.success("Lấy toàn bộ thẻ ôn tập thành công", items));
+    }
+
+    // 4. Lưu thẻ từ vựng / ngữ pháp / Kanji (hoặc đánh dấu chưa thuộc) vào mục ôn tập trên Trang chủ
+    @PostMapping("/save")
+    public ResponseEntity<ApiResponse<UserSrsItem>> saveCard(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody SrsSaveRequest request) {
+        UserSrsItem saved = spacedRepetitionService.saveCard(principal.getId(), request);
+        return ResponseEntity.ok(ApiResponse.success("Đã lưu thẻ vào danh sách ôn tập", saved));
+    }
+
+    // 5. Xóa thẻ khỏi danh sách lưu ôn tập cá nhân
+    @DeleteMapping("/{itemId}")
+    public ResponseEntity<ApiResponse<String>> removeCard(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable String itemId) {
+        spacedRepetitionService.removeCard(principal.getId(), itemId);
+        return ResponseEntity.ok(ApiResponse.success("Đã xóa thẻ khỏi danh sách ôn tập", itemId));
     }
 }

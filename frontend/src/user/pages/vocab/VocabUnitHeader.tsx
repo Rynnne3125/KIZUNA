@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, Sparkles } from 'lucide-react';
+import { ChevronLeft, Headphones, Mic, PenTool } from 'lucide-react';
 import { VocabularyBook, VocabularyUnit } from '../../types/kizuna';
 import { StudyMode } from './vocabTypes';
 
@@ -13,7 +13,9 @@ interface VocabUnitHeaderProps {
   onSelectFlipMode: () => void;
   onSelectQuizMode: () => void;
   onSelectTypingMode: () => void;
-  onOpenAiChallenge: () => void;
+  onSelectListeningMode: () => void;
+  onSelectSpeakingMode: () => void;
+  onSelectWritingMode: () => void;
 }
 
 export const VocabUnitHeader: React.FC<VocabUnitHeaderProps> = ({
@@ -26,7 +28,9 @@ export const VocabUnitHeader: React.FC<VocabUnitHeaderProps> = ({
   onSelectFlipMode,
   onSelectQuizMode,
   onSelectTypingMode,
-  onOpenAiChallenge
+  onSelectListeningMode,
+  onSelectSpeakingMode,
+  onSelectWritingMode
 }) => {
   return (
     <div className="vocab-unit-header-card" style={{
@@ -68,7 +72,7 @@ export const VocabUnitHeader: React.FC<VocabUnitHeaderProps> = ({
         </button>
       </div>
 
-      {/* Tabs chuyển chế độ: Danh sách + 3 dạng bài tập (1: Ôn tập, 2: Luyện ghi nhớ, 3: Gõ ghi nhớ) */}
+      {/* Tabs chuyển chế độ: Danh sách + 6 dạng bài tập */}
       <div className="vocab-mode-tabs" style={{
         display: 'flex',
         gap: 6,
@@ -188,32 +192,106 @@ export const VocabUnitHeader: React.FC<VocabUnitHeaderProps> = ({
           <span>Gõ ghi nhớ</span>
         </button>
 
-        {/* TAB CUỐI: A.I. CHALLENGE (Gemini sinh trắc nghiệm theo độ khó & số câu) */}
+        {/* DẠNG 4: LUYỆN NGHE (Phát giọng đã lưu chọn từ vựng đúng) */}
         <button
           type="button"
-          onClick={onOpenAiChallenge}
+          onClick={onSelectListeningMode}
           disabled={wordCount === 0}
           style={{
             padding: '6px 14px',
             borderRadius: 8,
             fontSize: 13,
-            fontWeight: 800,
+            fontWeight: 700,
             border: 'none',
             cursor: wordCount === 0 ? 'not-allowed' : 'pointer',
             opacity: wordCount === 0 ? 0.5 : 1,
-            background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
-            color: '#ffffff',
-            borderBottom: '2px solid #4338ca',
+            background: currentMode === 'listening' ? '#0f766e' : '#faf8f5',
+            color: currentMode === 'listening' ? '#ffffff' : '#78716c',
+            borderBottom: currentMode === 'listening' ? '2px solid #0d5e58' : '1px solid #e7e3da',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             gap: 6,
-            boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)',
             transition: 'all 0.15s ease'
           }}
         >
-          <Sparkles size={14} />
-          <span>A.I. Challenge</span>
+          <span style={{
+            background: currentMode === 'listening' ? 'rgba(255,255,255,0.25)' : '#ede7de',
+            padding: '1px 6px',
+            borderRadius: 4,
+            fontSize: 11,
+            fontWeight: 900
+          }}>4</span>
+          <Headphones size={13} />
+          <span>Luyện nghe</span>
+        </button>
+
+        {/* DẠNG 5: LUYỆN PHÁT ÂM (Đọc lại theo giọng mẫu, đạt >=80% qua thẻ tiếp) */}
+        <button
+          type="button"
+          onClick={onSelectSpeakingMode}
+          disabled={wordCount === 0}
+          style={{
+            padding: '6px 14px',
+            borderRadius: 8,
+            fontSize: 13,
+            fontWeight: 700,
+            border: 'none',
+            cursor: wordCount === 0 ? 'not-allowed' : 'pointer',
+            opacity: wordCount === 0 ? 0.5 : 1,
+            background: currentMode === 'speaking' ? '#be123c' : '#faf8f5',
+            color: currentMode === 'speaking' ? '#ffffff' : '#78716c',
+            borderBottom: currentMode === 'speaking' ? '2px solid #9f1239' : '1px solid #e7e3da',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <span style={{
+            background: currentMode === 'speaking' ? 'rgba(255,255,255,0.25)' : '#ede7de',
+            padding: '1px 6px',
+            borderRadius: 4,
+            fontSize: 11,
+            fontWeight: 900
+          }}>5</span>
+          <Mic size={13} />
+          <span>Luyện phát âm</span>
+        </button>
+
+        {/* DẠNG 6: LUYỆN VIẾT (Quan sát mẫu nét KanjiVG chi tiết & viết tay từng ký tự) */}
+        <button
+          type="button"
+          onClick={onSelectWritingMode}
+          disabled={wordCount === 0}
+          style={{
+            padding: '6px 14px',
+            borderRadius: 8,
+            fontSize: 13,
+            fontWeight: 700,
+            border: 'none',
+            cursor: wordCount === 0 ? 'not-allowed' : 'pointer',
+            opacity: wordCount === 0 ? 0.5 : 1,
+            background: currentMode === 'writing' ? '#b45309' : '#faf8f5',
+            color: currentMode === 'writing' ? '#ffffff' : '#78716c',
+            borderBottom: currentMode === 'writing' ? '2px solid #92400e' : '1px solid #e7e3da',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <span style={{
+            background: currentMode === 'writing' ? 'rgba(255,255,255,0.25)' : '#ede7de',
+            padding: '1px 6px',
+            borderRadius: 4,
+            fontSize: 11,
+            fontWeight: 900
+          }}>6</span>
+          <PenTool size={13} />
+          <span>Luyện viết</span>
         </button>
       </div>
     </div>

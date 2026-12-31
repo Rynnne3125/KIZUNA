@@ -1,6 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { authService } from '../../services/authService';
 import { progressService } from '../../services/progressService';
+import { buildKanjiCardPayload, savedCardsService } from '../../services/savedCardsService';
 import { KanjiItem } from '../../types/kizuna';
 import { JlptLevelKey, shuffleArray } from './kanjiConstants';
 
@@ -70,6 +71,10 @@ export const useKanjiFlip = ({
       });
     } else {
       setLearningIds(prev => new Set(prev).add(currentItem.id));
+      const currentUser = authService.getCurrentUser();
+      if (currentUser?.id) {
+        void savedCardsService.saveCard(buildKanjiCardPayload(currentItem, 'UNLEARNED', selectedLevel)).catch(() => {});
+      }
     }
 
     setSlideDirection('next');

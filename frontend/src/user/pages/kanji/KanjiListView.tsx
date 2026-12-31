@@ -1,8 +1,9 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search, X } from 'lucide-react';
+import { Bookmark, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search, X } from 'lucide-react';
 import { KanjiItem } from '../../types/kizuna';
 import { JlptLevelKey, PAGE_SIZE } from './kanjiConstants';
 import { KanjiDetailPanel } from './KanjiDetailPanel';
+import { isCardFailed, type SavedSrsCard } from '../../services/savedCardsService';
 
 interface KanjiListViewProps {
   searchTerm: string;
@@ -15,7 +16,11 @@ interface KanjiListViewProps {
   selectedLevel: JlptLevelKey;
   onPageChange: (page: number) => void;
   onSelectKanji: (item: KanjiItem) => void;
+  onPracticeWriting?: (item: KanjiItem) => void;
   onSpeak: (text: string) => void;
+  savedMap: Map<string, SavedSrsCard>;
+  busyIds: Set<string>;
+  onToggleSave: (item: KanjiItem) => void;
 }
 
 export const KanjiListView: React.FC<KanjiListViewProps> = ({
@@ -29,7 +34,11 @@ export const KanjiListView: React.FC<KanjiListViewProps> = ({
   selectedLevel,
   onPageChange,
   onSelectKanji,
-  onSpeak
+  onPracticeWriting,
+  onSpeak,
+  savedMap,
+  busyIds,
+  onToggleSave
 }) => {
   return (
     <div>
@@ -264,6 +273,20 @@ export const KanjiListView: React.FC<KanjiListViewProps> = ({
                   }}>
                     {globalIndex}
                   </span>
+                  {savedMap.has(item.id) && (
+                    <span
+                      title={isCardFailed(savedMap.get(item.id)!) ? 'Đang ở mục Chưa thuộc trên Trang chủ' : 'Đã lưu ôn tập trên Trang chủ'}
+                      style={{
+                        position: 'absolute',
+                        top: 3,
+                        right: 4,
+                        color: isCardFailed(savedMap.get(item.id)!) ? '#e11d48' : '#059669',
+                        display: 'inline-flex'
+                      }}
+                    >
+                      <Bookmark size={11} fill="currentColor" />
+                    </span>
+                  )}
                   <div style={{
                     fontSize: 26,
                     fontWeight: 600,
@@ -311,6 +334,10 @@ export const KanjiListView: React.FC<KanjiListViewProps> = ({
           selectedKanji={selectedKanji}
           selectedLevel={selectedLevel}
           onSpeak={onSpeak}
+          onPracticeWriting={onPracticeWriting}
+          savedCard={selectedKanji ? savedMap.get(selectedKanji.id) : undefined}
+          saveBusy={selectedKanji ? busyIds.has(selectedKanji.id) : false}
+          onToggleSave={selectedKanji ? () => onToggleSave(selectedKanji) : undefined}
         />
       </div>
     </div>

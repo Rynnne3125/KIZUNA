@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { progressService } from '../../services/progressService';
+import { buildGrammarCardPayload, savedCardsService } from '../../services/savedCardsService';
 import { GrammarItem, GrammarUnit } from '../../types/kizuna';
 import { shuffleArray } from './grammarTypes';
 
@@ -74,6 +75,9 @@ export const useGrammarFlip = ({
       });
     } else {
       setLearningIds(prev => new Set(prev).add(currentItem.id));
+      if (currentUserId) {
+        void savedCardsService.saveCard(buildGrammarCardPayload(currentItem, 'UNLEARNED')).catch(() => {});
+      }
     }
 
     setSlideDirection('next');

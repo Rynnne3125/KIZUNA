@@ -10,6 +10,7 @@ interface KanjiHeaderProps {
   onSelectListMode: () => void;
   onSelectFlipMode: () => void;
   onSelectQuizMode: () => void;
+  onSelectWritingMode: () => void;
 }
 
 export const KanjiHeader: React.FC<KanjiHeaderProps> = ({
@@ -20,7 +21,8 @@ export const KanjiHeader: React.FC<KanjiHeaderProps> = ({
   onSelectLevel,
   onSelectListMode,
   onSelectFlipMode,
-  onSelectQuizMode
+  onSelectQuizMode,
+  onSelectWritingMode
 }) => {
   return (
     <div style={{ marginBottom: 20 }}>
@@ -205,6 +207,34 @@ export const KanjiHeader: React.FC<KanjiHeaderProps> = ({
               fontWeight: 900
             }}>2</span>
             <span>Luyện ghi nhớ</span>
+          </button>
+
+          <button
+            onClick={onSelectWritingMode}
+            style={{
+              padding: '6px 14px',
+              borderRadius: 8,
+              fontSize: 13,
+              fontWeight: 700,
+              border: 'none',
+              cursor: 'pointer',
+              background: currentMode === 'writing' ? '#b45309' : '#faf8f5',
+              color: currentMode === 'writing' ? '#ffffff' : '#78716c',
+              borderBottom: currentMode === 'writing' ? '2px solid #92400e' : '1px solid #e7e3da',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              transition: 'all 0.15s ease'
+            }}
+          >
+            <span style={{
+              background: currentMode === 'writing' ? 'rgba(255,255,255,0.25)' : '#ede7de',
+              padding: '1px 6px',
+              borderRadius: 4,
+              fontSize: 11,
+              fontWeight: 900
+            }}>3</span>
+            <span>Luyện viết</span>
           </button>
         </div>
       </div>

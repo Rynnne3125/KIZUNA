@@ -2,6 +2,8 @@ import React from 'react';
 import { Volume2 } from 'lucide-react';
 import { VocabularyItem } from '../../types/kizuna';
 import { SakuraFallingBackground } from '../../components/SakuraFallingBackground';
+import { SaveToSrsButton } from '../../components/SaveToSrsButton';
+import { isCardFailed, type SavedSrsCard } from '../../services/savedCardsService';
 
 interface VocabFlipCardProps {
   item: VocabularyItem;
@@ -16,6 +18,9 @@ interface VocabFlipCardProps {
   onPointerUp: (e: React.PointerEvent) => void;
   onPointerCancel: () => void;
   onSpeakJapanese: (text: string) => void;
+  savedCard?: SavedSrsCard;
+  saveBusy?: boolean;
+  onToggleSave: () => void;
 }
 
 export const VocabFlipCard: React.FC<VocabFlipCardProps> = ({
@@ -30,7 +35,10 @@ export const VocabFlipCard: React.FC<VocabFlipCardProps> = ({
   onPointerMove,
   onPointerUp,
   onPointerCancel,
-  onSpeakJapanese
+  onSpeakJapanese,
+  savedCard,
+  saveBusy = false,
+  onToggleSave
 }) => {
   return (
     <div
@@ -146,33 +154,37 @@ export const VocabFlipCard: React.FC<VocabFlipCardProps> = ({
             1 · 単語 (TỪ VỰNG)
           </span>
 
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onSpeakJapanese(item.reading || item.term);
-            }}
-            title="Phát âm từ"
-            style={{
-              position: 'absolute',
-              top: 16,
-              right: 16,
-              background: '#faf8f5',
-              border: '1px solid #d6d3d1',
-              padding: '5px 12px',
-              borderRadius: 20,
-              cursor: 'pointer',
-              fontSize: 12,
-              fontWeight: 600,
-              color: '#44403c',
-              zIndex: 2,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5
-            }}
-          >
-            <Volume2 size={13} />
-            <span>Phát âm</span>
-          </button>
+          <div style={{ position: 'absolute', top: 16, right: 16, zIndex: 2, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <SaveToSrsButton
+              saved={Boolean(savedCard)}
+              isUnlearned={savedCard ? isCardFailed(savedCard) : false}
+              busy={saveBusy}
+              onClick={onToggleSave}
+            />
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onSpeakJapanese(item.reading || item.term);
+              }}
+              title="Phát âm từ"
+              style={{
+                background: '#faf8f5',
+                border: '1px solid #d6d3d1',
+                padding: '5px 12px',
+                borderRadius: 20,
+                cursor: 'pointer',
+                fontSize: 12,
+                fontWeight: 600,
+                color: '#44403c',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5
+              }}
+            >
+              <Volume2 size={13} />
+              <span>Phát âm</span>
+            </button>
+          </div>
 
           <div style={{ position: 'relative', zIndex: 2 }}>
             <div style={{ fontSize: isFullscreen ? 54 : 46, fontWeight: 900, color: '#1c2536', marginBottom: 8, letterSpacing: '1px', fontFamily: "'Hiragino Mincho ProN', 'Yu Mincho', serif" }}>
@@ -230,33 +242,37 @@ export const VocabFlipCard: React.FC<VocabFlipCardProps> = ({
             1 · 意味 (Ý NGHĨA)
           </span>
 
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onSpeakJapanese(item.reading || item.term);
-            }}
-            title="Phát âm"
-            style={{
-              position: 'absolute',
-              top: 16,
-              right: 16,
-              background: '#faf8f5',
-              border: '1px solid #d6d3d1',
-              padding: '5px 12px',
-              borderRadius: 20,
-              cursor: 'pointer',
-              fontSize: 12,
-              fontWeight: 600,
-              color: '#44403c',
-              zIndex: 2,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5
-            }}
-          >
-            <Volume2 size={13} />
-            <span>Phát âm</span>
-          </button>
+          <div style={{ position: 'absolute', top: 16, right: 16, zIndex: 2, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <SaveToSrsButton
+              saved={Boolean(savedCard)}
+              isUnlearned={savedCard ? isCardFailed(savedCard) : false}
+              busy={saveBusy}
+              onClick={onToggleSave}
+            />
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onSpeakJapanese(item.reading || item.term);
+              }}
+              title="Phát âm"
+              style={{
+                background: '#faf8f5',
+                border: '1px solid #d6d3d1',
+                padding: '5px 12px',
+                borderRadius: 20,
+                cursor: 'pointer',
+                fontSize: 12,
+                fontWeight: 600,
+                color: '#44403c',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5
+              }}
+            >
+              <Volume2 size={13} />
+              <span>Phát âm</span>
+            </button>
+          </div>
 
           <div style={{ position: 'relative', zIndex: 2, width: '100%' }}>
             <div style={{ fontSize: isFullscreen ? 28 : 25, fontWeight: 800, color: '#9c2a2a', marginBottom: 16 }}>

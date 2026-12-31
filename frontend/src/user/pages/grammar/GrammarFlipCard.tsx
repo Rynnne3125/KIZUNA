@@ -2,6 +2,8 @@ import React from 'react';
 import { AlertTriangle, Volume2 } from 'lucide-react';
 import { GrammarItem } from '../../types/kizuna';
 import { SakuraFallingBackground } from '../../components/SakuraFallingBackground';
+import { SaveToSrsButton } from '../../components/SaveToSrsButton';
+import { isCardFailed, type SavedSrsCard } from '../../services/savedCardsService';
 
 interface GrammarFlipCardProps {
   item: GrammarItem;
@@ -15,6 +17,9 @@ interface GrammarFlipCardProps {
   onPointerUp: (e: React.PointerEvent) => void;
   onPointerCancel: () => void;
   onSpeakJapanese: (text: string) => void;
+  savedCard?: SavedSrsCard;
+  saveBusy?: boolean;
+  onToggleSave: () => void;
 }
 
 export const GrammarFlipCard: React.FC<GrammarFlipCardProps> = ({
@@ -28,7 +33,10 @@ export const GrammarFlipCard: React.FC<GrammarFlipCardProps> = ({
   onPointerMove,
   onPointerUp,
   onPointerCancel,
-  onSpeakJapanese
+  onSpeakJapanese,
+  savedCard,
+  saveBusy = false,
+  onToggleSave
 }) => (
   <div
     key={cardKey}
@@ -144,33 +152,37 @@ export const GrammarFlipCard: React.FC<GrammarFlipCardProps> = ({
           1 · 復習 (ÔN TẬP)
         </span>
 
-        <button
-          onClick={e => {
-            e.stopPropagation();
-            onSpeakJapanese(item.pattern || item.masterExampleJp);
-          }}
-          title="Phát âm cấu trúc ngữ pháp"
-          style={{
-            position: 'absolute',
-            top: 16,
-            right: 16,
-            background: '#faf8f5',
-            border: '1px solid #d6d3d1',
-            padding: '5px 12px',
-            borderRadius: 20,
-            cursor: 'pointer',
-            fontSize: 12,
-            fontWeight: 600,
-            color: '#44403c',
-            zIndex: 2,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5
-          }}
-        >
-          <Volume2 size={13} />
-          <span>Phát âm</span>
-        </button>
+        <div style={{ position: 'absolute', top: 16, right: 16, zIndex: 2, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <SaveToSrsButton
+            saved={Boolean(savedCard)}
+            isUnlearned={savedCard ? isCardFailed(savedCard) : false}
+            busy={saveBusy}
+            onClick={onToggleSave}
+          />
+          <button
+            onClick={e => {
+              e.stopPropagation();
+              onSpeakJapanese(item.pattern || item.masterExampleJp);
+            }}
+            title="Phát âm cấu trúc ngữ pháp"
+            style={{
+              background: '#faf8f5',
+              border: '1px solid #d6d3d1',
+              padding: '5px 12px',
+              borderRadius: 20,
+              cursor: 'pointer',
+              fontSize: 12,
+              fontWeight: 600,
+              color: '#44403c',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5
+            }}
+          >
+            <Volume2 size={13} />
+            <span>Phát âm</span>
+          </button>
+        </div>
 
         <div style={{ position: 'relative', zIndex: 2 }}>
           <div className="pattern-big" style={{
@@ -241,29 +253,38 @@ export const GrammarFlipCard: React.FC<GrammarFlipCardProps> = ({
             意味 · Ý NGHĨA
           </span>
 
-          <button
-            onClick={e => {
-              e.stopPropagation();
-              onSpeakJapanese(item.masterExampleJp);
-            }}
-            title="Phát âm câu ví dụ"
-            style={{
-              background: '#faf8f5',
-              border: '1px solid #d6d3d1',
-              padding: '4px 10px',
-              borderRadius: 16,
-              cursor: 'pointer',
-              fontSize: 11,
-              fontWeight: 600,
-              color: '#44403c',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5
-            }}
-          >
-            <Volume2 size={12} />
-            <span>Phát âm ví dụ</span>
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <SaveToSrsButton
+              compact
+              saved={Boolean(savedCard)}
+              isUnlearned={savedCard ? isCardFailed(savedCard) : false}
+              busy={saveBusy}
+              onClick={onToggleSave}
+            />
+            <button
+              onClick={e => {
+                e.stopPropagation();
+                onSpeakJapanese(item.masterExampleJp);
+              }}
+              title="Phát âm câu ví dụ"
+              style={{
+                background: '#faf8f5',
+                border: '1px solid #d6d3d1',
+                padding: '4px 10px',
+                borderRadius: 16,
+                cursor: 'pointer',
+                fontSize: 11,
+                fontWeight: 600,
+                color: '#44403c',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5
+              }}
+            >
+              <Volume2 size={12} />
+              <span>Phát âm ví dụ</span>
+            </button>
+          </div>
         </div>
 
         <div style={{ fontSize: 18, fontWeight: 900, color: '#c53d32', marginBottom: 8 }}>

@@ -1,19 +1,27 @@
 import React from 'react';
 import { Volume2, Search } from 'lucide-react';
 import { VocabularyItem } from '../../types/kizuna';
+import { SaveToSrsButton } from '../../components/SaveToSrsButton';
+import { isCardFailed, type SavedSrsCard } from '../../services/savedCardsService';
 
 interface VocabListViewProps {
   filteredList: VocabularyItem[];
   searchTerm: string;
   onSearchTermChange: (value: string) => void;
   onSpeakJapanese: (text: string) => void;
+  savedMap: Map<string, SavedSrsCard>;
+  busyIds: Set<string>;
+  onToggleSave: (item: VocabularyItem) => void;
 }
 
 export const VocabListView: React.FC<VocabListViewProps> = ({
   filteredList,
   searchTerm,
   onSearchTermChange,
-  onSpeakJapanese
+  onSpeakJapanese,
+  savedMap,
+  busyIds,
+  onToggleSave
 }) => {
   return (
     <div>
@@ -53,13 +61,16 @@ export const VocabListView: React.FC<VocabListViewProps> = ({
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
             <thead>
               <tr style={{ background: '#faf8f5', borderBottom: '2px solid #e7e3da' }}>
-                <th style={{ padding: '12px 16px', fontWeight: 700, color: '#57534e', width: '26%' }}>単語 · Từ vựng</th>
-                <th style={{ padding: '12px 16px', fontWeight: 700, color: '#57534e', width: '28%' }}>意味 · Nghĩa tiếng Việt</th>
-                <th style={{ padding: '12px 16px', fontWeight: 700, color: '#57534e', width: '46%' }}>例文 · Câu ví dụ</th>
+                <th style={{ padding: '12px 16px', fontWeight: 700, color: '#57534e', width: '24%' }}>単語 · Từ vựng</th>
+                <th style={{ padding: '12px 16px', fontWeight: 700, color: '#57534e', width: '26%' }}>意味 · Nghĩa tiếng Việt</th>
+                <th style={{ padding: '12px 16px', fontWeight: 700, color: '#57534e', width: '38%' }}>例文 · Câu ví dụ</th>
+                <th style={{ padding: '12px 12px', fontWeight: 700, color: '#57534e', width: '12%', textAlign: 'center' }}>Lưu ôn</th>
               </tr>
             </thead>
             <tbody>
-              {filteredList.map((item, idx) => (
+              {filteredList.map((item, idx) => {
+                const savedCard = savedMap.get(item.id);
+                return (
                 <tr key={item.id} style={{ borderBottom: '1px solid #f2eee8', background: idx % 2 === 0 ? '#ffffff' : '#fdfcfa' }}>
                   <td style={{ padding: '12px 16px', verticalAlign: 'top' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -139,8 +150,18 @@ export const VocabListView: React.FC<VocabListViewProps> = ({
                       <span style={{ color: '#a8a29e', fontSize: 12 }}>-</span>
                     )}
                   </td>
+                  <td style={{ padding: '12px 12px', verticalAlign: 'top', textAlign: 'center' }}>
+                    <SaveToSrsButton
+                      compact
+                      saved={Boolean(savedCard)}
+                      isUnlearned={savedCard ? isCardFailed(savedCard) : false}
+                      busy={busyIds.has(item.id)}
+                      onClick={() => onToggleSave(item)}
+                    />
+                  </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -148,7 +169,9 @@ export const VocabListView: React.FC<VocabListViewProps> = ({
 
       {/* THẺ MOBILE THÂN THIỆN MÀN HÌNH NHỎ */}
       <div className="vocab-mobile-cards">
-        {filteredList.map((item) => (
+        {filteredList.map((item) => {
+          const savedCard = savedMap.get(item.id);
+          return (
           <div
             key={item.id}
             style={{
@@ -193,14 +216,22 @@ export const VocabListView: React.FC<VocabListViewProps> = ({
                 )}
               </div>
 
-              <div style={{
-                fontSize: 14,
-                fontWeight: 800,
-                color: '#9c2a2a',
-                textAlign: 'right',
-                maxWidth: '48%'
-              }}>
-                {item.vietnameseMeaning}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, maxWidth: '48%' }}>
+                <SaveToSrsButton
+                  compact
+                  saved={Boolean(savedCard)}
+                  isUnlearned={savedCard ? isCardFailed(savedCard) : false}
+                  busy={busyIds.has(item.id)}
+                  onClick={() => onToggleSave(item)}
+                />
+                <div style={{
+                  fontSize: 14,
+                  fontWeight: 800,
+                  color: '#9c2a2a',
+                  textAlign: 'right'
+                }}>
+                  {item.vietnameseMeaning}
+                </div>
               </div>
             </div>
 
@@ -236,7 +267,8 @@ export const VocabListView: React.FC<VocabListViewProps> = ({
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

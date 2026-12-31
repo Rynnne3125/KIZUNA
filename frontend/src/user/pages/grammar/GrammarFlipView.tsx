@@ -4,6 +4,7 @@ import { GrammarItem } from '../../types/kizuna';
 import { SakuraFallingBackground } from '../../components/SakuraFallingBackground';
 import { GrammarShuffleToggle } from './GrammarUnitHeader';
 import { GrammarFlipCard } from './GrammarFlipCard';
+import type { SavedSrsCard } from '../../services/savedCardsService';
 
 interface GrammarFlipViewProps {
   studyContainerRef: React.RefObject<HTMLDivElement>;
@@ -30,6 +31,9 @@ interface GrammarFlipViewProps {
   onRestartUnlearned: () => void;
   onRestartAll: () => void;
   onSpeakJapanese: (text: string) => void;
+  savedMap: Map<string, SavedSrsCard>;
+  busyIds: Set<string>;
+  onToggleSave: (item: GrammarItem) => void;
 }
 
 export const GrammarFlipView: React.FC<GrammarFlipViewProps> = ({
@@ -56,7 +60,10 @@ export const GrammarFlipView: React.FC<GrammarFlipViewProps> = ({
   onMarkFlipResult,
   onRestartUnlearned,
   onRestartAll,
-  onSpeakJapanese
+  onSpeakJapanese,
+  savedMap,
+  busyIds,
+  onToggleSave
 }) => (
   <div
     ref={studyContainerRef}
@@ -193,6 +200,9 @@ export const GrammarFlipView: React.FC<GrammarFlipViewProps> = ({
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerCancel}
             onSpeakJapanese={onSpeakJapanese}
+            savedCard={savedMap.get(flipStudyList[flipActiveIndex].id)}
+            saveBusy={busyIds.has(flipStudyList[flipActiveIndex].id)}
+            onToggleSave={() => onToggleSave(flipStudyList[flipActiveIndex])}
           />
         )}
 
@@ -302,6 +312,11 @@ export const GrammarFlipView: React.FC<GrammarFlipViewProps> = ({
         <h3 style={{ fontSize: 20, fontWeight: 800, color: '#1c2536', marginBottom: 6 }}>
           Hoàn thành bài học ngữ pháp
         </h3>
+        {learningCount > 0 && (
+          <p style={{ fontSize: 12.5, color: '#9c2a2a', marginBottom: 10 }}>
+            Đã tự động đưa {learningCount} thẻ chưa thuộc vào mục Ôn tập trên Trang chủ.
+          </p>
+        )}
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, margin: '20px 0' }}>
           <div style={{ background: '#f1f8f3', border: '1px solid #c6e2ce', borderRadius: 8, padding: 14 }}>

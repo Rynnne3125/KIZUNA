@@ -5,6 +5,7 @@ import com.kizuna.dto.request.AiAppealCreateRequest;
 import com.kizuna.dto.request.AiExamExplainRequest;
 import com.kizuna.dto.request.AiLessonChallengeRequest;
 import com.kizuna.dto.request.AiRoleplayTurnRequest;
+import com.kizuna.dto.request.AiSampleDialogueRequest;
 import com.kizuna.dto.request.AiSenseiEvaluateRequest;
 import com.kizuna.dto.request.DailyQuestGenerateRequest;
 import com.kizuna.model.AiAuditEntry;
@@ -17,6 +18,7 @@ import com.kizuna.security.UserPrincipal;
 import com.kizuna.service.AiDailyQuestService;
 import com.kizuna.service.AiRuntimeService;
 import com.kizuna.service.RoleplaySessionService;
+import com.kizuna.service.SampleDialogueService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -32,6 +34,7 @@ public class AiSenseiController {
 
     private final AiRuntimeService aiRuntimeService;
     private final RoleplaySessionService roleplaySessionService;
+    private final SampleDialogueService sampleDialogueService;
     private final AiDailyQuestService aiDailyQuestService;
     private final AiAuditRepository aiAuditRepository;
     private final CurriculumRepository curriculumRepository;
@@ -39,12 +42,14 @@ public class AiSenseiController {
 
     public AiSenseiController(AiRuntimeService aiRuntimeService,
                               RoleplaySessionService roleplaySessionService,
+                              SampleDialogueService sampleDialogueService,
                               AiDailyQuestService aiDailyQuestService,
                               AiAuditRepository aiAuditRepository,
                               CurriculumRepository curriculumRepository,
                               SystemSettingsRepository systemSettingsRepository) {
         this.aiRuntimeService = aiRuntimeService;
         this.roleplaySessionService = roleplaySessionService;
+        this.sampleDialogueService = sampleDialogueService;
         this.aiDailyQuestService = aiDailyQuestService;
         this.aiAuditRepository = aiAuditRepository;
         this.curriculumRepository = curriculumRepository;
@@ -136,7 +141,42 @@ public class AiSenseiController {
         }
         String userId = principal != null ? principal.getId() : null;
         Map<String, Object> turnResult = roleplaySessionService.processTurn(request, userId);
-        return ResponseEntity.ok(ApiResponse.success("Đã phản hồi lượt hội thoại đa lượt", turnResult));
+        return ResponseEntity.ok(ApiResponse.success("Đã phản hồi lượt hội thoại", turnResult));
+    }
+
+    /**
+     * Generates or returns a cached 2-speaker sample Japanese dialogue grounded in the milestone's
+     * vocabulary and grammar so learners can listen before practicing 1-on-1 roleplay.
+     */
+    @PostMapping("/sensei/sample-dialogue")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getSampleDialogue(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody AiSampleDialogueRequest request) {
+        if (!isAiSenseiActive()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ApiResponse.error("Tính năng hội thoại mẫu hiện đang tạm tắt."));
+        }
+        List<VocabularyItem> vocabItems = curriculumRepository.getVocabularyByMilestoneId(request.getMilestoneId());
+        List<GrammarItem> grammarItems = curriculumRepository.getGrammarByMilestoneId(request.getMilestoneId());
+        if (request.getVocabulary() == null || request.getVocabulary().isEmpty()) {
+            request.setVocabulary(vocabItems.stream()
+                    .map(VocabularyItem::getTerm)
+                    .filter(t -> t != null && !t.isBlank())
+                    .limit(30)
+                    .toList());
+        }
+        if (request.getGrammar() == null || request.getGrammar().isEmpty()) {
+            request.setGrammar(grammarItems.stream()
+                    .map(GrammarItem::getPattern)
+                    .filter(p -> p != null && !p.isBlank())
+                    .limit(12)
+                    .toList());
+        }
+        String userId = principal != null ? principal.getId() : null;
+        Map<String, Object> dialogue = sampleDialogueService.getOrGenerateSampleDialogue(
+                request, vocabItems, grammarItems, userId
+        );
+        return ResponseEntity.ok(ApiResponse.success("Đã sẵn sàng đoạn hội thoại mẫu", dialogue));
     }
 
     /**

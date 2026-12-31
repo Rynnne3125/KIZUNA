@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Crown, Flame, Trophy, Zap } from 'lucide-react';
 import type { User } from '../../types/auth';
 import type { LeaderboardMode, RankTier, UserLeaderboardItem } from '../../types/ranking';
@@ -44,7 +44,11 @@ export const HomeLeaderboardSection: React.FC<HomeLeaderboardSectionProps> = ({
   nextRankMeta,
   getRankMeta,
   onChangeMode
-}) => (
+}) => {
+  const [expanded, setExpanded] = useState(false);
+  const visibleRows = expanded ? leaderboard.slice(0, 10) : leaderboard.slice(0, 5);
+
+  return (
   <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-7 border border-emerald-100 dark:border-slate-800 shadow-md shadow-emerald-950/5 space-y-5 transition-colors">
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
@@ -249,7 +253,7 @@ export const HomeLeaderboardSection: React.FC<HomeLeaderboardSectionProps> = ({
           Chưa có học viên nào tham gia bảng xếp hạng.
         </div>
       ) : (
-        leaderboard.slice(0, 10).map(item => {
+        visibleRows.map(item => {
           const isCurrentUser = user && (item.id === user.id || item.email.toLowerCase() === user.email.toLowerCase());
           const rankMeta = getRankMeta(item.rankTier.id);
 
@@ -326,5 +330,18 @@ export const HomeLeaderboardSection: React.FC<HomeLeaderboardSectionProps> = ({
         })
       )}
     </div>
+
+    {leaderboard.length > 5 && (
+      <div className="text-center">
+        <button
+          type="button"
+          onClick={() => setExpanded(prev => !prev)}
+          className="px-4 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:border-emerald-400 cursor-pointer"
+        >
+          {expanded ? 'Thu gọn Top 5' : `Xem thêm Top ${Math.min(10, leaderboard.length)}`}
+        </button>
+      </div>
+    )}
   </div>
-);
+  );
+};

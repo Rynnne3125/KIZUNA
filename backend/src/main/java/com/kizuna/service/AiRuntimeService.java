@@ -50,8 +50,8 @@ public class AiRuntimeService {
     private final AiQuotaManager quotaManager;
     private final JapaneseMorphAnalyzer morphAnalyzer;
 
-    @Value("${KIZUNA_GEMINI_ADVANCED_MODEL:gemini-2.5-flash}")
-    private String advancedModelDefault = "gemini-2.5-flash";
+    @Value("${KIZUNA_GEMINI_ADVANCED_MODEL:gemini-3.5-flash-lite}")
+    private String advancedModelDefault = "gemini-3.5-flash-lite";
     @Value("${KIZUNA_LOCAL_LLM_ENABLED:false}")
     private boolean localLlmEnabled;
     @Value("${KIZUNA_LOCAL_LLM_BASE_URL:http://llm:8081}")
@@ -142,6 +142,8 @@ public class AiRuntimeService {
     }
 
     public boolean hasApiKey() { return !apiKey.isEmpty(); }
+    public boolean isLocalLlmEnabled() { return localLlmEnabled; }
+    public String getLocalLlmModel() { return localLlmModel; }
 
     public synchronized AiRuntimeConfig getConfig() {
         AiRuntimeConfig copy = new AiRuntimeConfig();

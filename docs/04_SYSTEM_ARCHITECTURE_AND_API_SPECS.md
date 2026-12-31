@@ -124,8 +124,10 @@ Hệ thống tích hợp Google Gemini API phục vụ chẩn đoán năng lực
 | `GET` | `/api/v1/user/milestones/{id}/quests` | `ROLE_USER` | Lấy chi tiết bài học Quests của mốc đã mở khóa. |
 | `POST` | `/api/v1/user/milestones/{milestoneId}/quests/{questIndex}/submit` | `ROLE_USER` | Nộp bài Quest, tính điểm XP & Active Points, mở khóa mốc kế tiếp. |
 | `GET` | `/api/v1/user/profile` | `ROLE_USER` | Lấy hồ sơ tiến độ cá nhân của học viên. |
-| `GET` | `/api/v1/user/srs/today`, `/all` | `ROLE_USER` | Lấy danh sách thẻ SM-2 đến hạn hôm nay hoặc toàn bộ hàng đợi. |
-| `POST` | `/api/v1/user/srs/{itemId}/review` | `ROLE_USER` | Gửi đánh giá độ nhớ thẻ (0-5), tính lại `intervalDays` và `easeFactor`. |
+| `GET` | `/api/v1/user/srs/today`, `/all` | `USER/ADMIN` | Lấy danh sách thẻ SRS (FSRS-5/SM-2) đến hạn hôm nay (bao gồm thẻ mới lưu và chưa thuộc) hoặc toàn bộ hàng đợi. |
+| `POST` | `/api/v1/user/srs/save` | `USER/ADMIN` | Lưu tùy chọn thẻ từ vựng / ngữ pháp / Kanji (hoặc đánh dấu `UNLEARNED`) vào mục ôn tập Trang chủ. |
+| `DELETE` | `/api/v1/user/srs/{itemId}` | `USER/ADMIN` | Xóa thẻ khỏi danh sách ôn tập cá nhân. |
+| `POST` | `/api/v1/user/srs/{itemId}/review` | `USER/ADMIN` | Gửi đánh giá độ nhớ thẻ (0-5), tính lại `intervalDays`, `stability` và `easeFactor`. |
 | `GET` | `/api/v1/leaderboard` | Auth | Bảng xếp hạng học viên theo Điểm Năng Động. |
 
 ### 4.3. Phân Hệ AI Xếp Lớp & AI Sensei (AI Endpoints)

@@ -1,6 +1,7 @@
 import { db } from '../../config/firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { authService } from './authService';
+import { fetchWithBackendJwt } from './backendFetch';
 import { fetchPublicSystemStatus } from './systemStatusService';
 
 export interface AiExamExplainResult {
@@ -51,8 +52,14 @@ export interface RoleplayTurnResponse {
   maxTurns: number;
   turnScore: number;
   replyJp: string;
+  replyReading?: string;
   replyVi: string;
   turnFeedbackVi: string;
+  betterPhrasingJp?: string;
+  betterPhrasingVi?: string;
+  nextHintJp?: string;
+  nextHintVi?: string;
+  coachMode?: 'AI_LIVE' | 'LOCAL_LLM' | 'OFFLINE_TUTOR';
   particleErrors: string[];
   matchedWhitelistTerms?: string[];
   completedGoals: string[];
@@ -62,6 +69,22 @@ export interface RoleplayTurnResponse {
   model: string;
   latencyMs: number;
   finalSummary?: RoleplaySessionSummary;
+}
+
+export interface SampleDialogueLine {
+  speaker: 'female' | 'male';
+  speakerName: string;
+  textJp: string;
+  readingJp: string;
+  meaningVi: string;
+  focusTag: string;
+}
+
+export interface SampleDialogueResponse {
+  scenarioSummaryVi: string;
+  lines: SampleDialogueLine[];
+  cached?: boolean;
+  coachMode?: 'AI_LIVE' | 'LOCAL_LLM' | 'CURATED_LESSON' | 'OFFLINE_TUTOR';
 }
 
 export interface SubmitAiAppealPayload {
@@ -395,12 +418,92 @@ export const aiSenseiService = {
     return { ok: true, id: auditId };
   },
 
+  async getSampleDialogue(params: {
+    milestoneId: string;
+    milestoneTitle?: string;
+    scenarioTitle?: string;
+    scenarioContext?: string;
+    partnerOpeningJp?: string;
+    partnerOpeningVi?: string;
+    sampleAnswer?: string;
+    jlptLevel?: string;
+    femaleName?: string;
+    maleName?: string;
+    vocabulary?: string[];
+    grammar?: string[];
+    requiredKeywords?: string[];
+  }): Promise<SampleDialogueResponse> {
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
+      try {
+        const res = await fetchWithBackendJwt(`${API_BASE_URL}/api/v1/ai/sensei/sample-dialogue`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(params),
+          signal: AbortSignal.timeout(22000)
+        });
+        if (res.ok) {
+          const envelope = await res.json();
+          const data = envelope?.data as SampleDialogueResponse | undefined;
+          if (data && Array.isArray(data.lines) && data.lines.length >= 2) {
+            return data;
+          }
+        }
+      } catch {
+        // Fall through to lesson-grounded local sample dialogue
+      }
+    }
+
+    const femaleName = params.femaleName || 'Aoi (葵)';
+    const maleName = params.maleName || 'Haruto (陽翔)';
+    return {
+      scenarioSummaryVi: 'Đoạn hội thoại làm quen ngắn giữa Haruto và Aoi có đủ mở đầu, hỏi đáp và kết thúc lịch sự.',
+      coachMode: 'OFFLINE_TUTOR',
+      lines: [
+        {
+          speaker: 'male',
+          speakerName: maleName,
+          textJp: 'はじめまして！はるとです。よろしく おねがいします。',
+          readingJp: 'はじめまして！はるとです。よろしく おねがいします。',
+          meaningVi: 'Rất vui được gặp bạn! Tôi là Haruto. Mong được bạn giúp đỡ.',
+          focusTag: 'はじめまして'
+        },
+        {
+          speaker: 'female',
+          speakerName: femaleName,
+          textJp: 'はじめまして、あおいです。ベトナムから きました。',
+          readingJp: 'はじめまして、あおいです。ベトナムから きました。',
+          meaningVi: 'Rất vui được gặp anh, tôi là Aoi. Tôi đến từ Việt Nam.',
+          focusTag: '〜から きました'
+        },
+        {
+          speaker: 'male',
+          speakerName: maleName,
+          textJp: 'そうなんですね！ベトナムの どちらですか。',
+          readingJp: 'そうなんですね！ベトナムの どちらですか。',
+          meaningVi: 'Ra là vậy nhỉ! Bạn ở vùng nào của Việt Nam thế?',
+          focusTag: '〜ですか'
+        },
+        {
+          speaker: 'female',
+          speakerName: femaleName,
+          textJp: 'ハノイです。どうぞ よろしく おねがいします！',
+          readingJp: 'ハノイです。どうぞ よろしく おねがいします！',
+          meaningVi: 'Tôi ở Hà Nội ạ. Rất mong được anh chỉ giáo!',
+          focusTag: 'よろしく おねがいします'
+        }
+      ]
+    };
+  },
+
   async evaluateRoleplayTurn(params: {
     milestoneId: string;
     milestoneTitle: string;
     scenarioTitle: string;
     partnerName?: string;
     partnerRole?: string;
+    partnerGender?: 'female' | 'male';
+    learnerRole?: 'female' | 'male';
+    jlptLevel?: string;
     partnerOpeningJp?: string;
     partnerOpeningVi?: string;
     learnerPrompt?: string;
@@ -414,24 +517,21 @@ export const aiSenseiService = {
     whitelistVocabulary?: string[];
     whitelistGrammar?: string[];
     history: RoleplayTurnMessage[];
+    sampleDialogue?: RoleplayTurnMessage[];
     priorScores: number[];
     priorErrors: string[];
   }): Promise<RoleplayTurnResponse> {
-    const jwt = authService.getBackendJwt();
-    if (typeof navigator !== 'undefined' && navigator.onLine !== false && jwt) {
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/v1/ai/sensei/roleplay-turn`, {
+        const res = await fetchWithBackendJwt(`${API_BASE_URL}/api/v1/ai/sensei/roleplay-turn`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${jwt}`
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
-          signal: AbortSignal.timeout(20000)
+          signal: AbortSignal.timeout(25000)
         });
         if (res.status === 503) {
           const errJson = await res.json().catch(() => null);
-          throw new Error(errJson?.message || 'Tính năng AI Sensei Quest 4 hiện đang tạm tắt bởi Quản trị viên.');
+          throw new Error(errJson?.message || 'Tính năng luyện hội thoại hiện đang tạm tắt.');
         }
         if (res.ok) {
           const envelope = await res.json();
@@ -440,7 +540,7 @@ export const aiSenseiService = {
           }
         }
       } catch (err: any) {
-        if (err instanceof Error && err.message.includes('tạm tắt bởi Quản trị viên')) throw err;
+        if (err instanceof Error && err.message.includes('tạm tắt')) throw err;
       }
     }
 
@@ -485,8 +585,14 @@ export const aiSenseiService = {
       maxTurns: params.maxTurns,
       turnScore: localEval.evaluatedScore,
       replyJp,
+      replyReading: '',
       replyVi,
-      turnFeedbackVi: localEval.pedagogicalFeedback,
+      turnFeedbackVi: localEval.pedagogicalFeedback.replace(/Whitelist/gi, 'từ vựng bài học'),
+      betterPhrasingJp: localEval.naturalExpressionSuggestion !== text ? localEval.naturalExpressionSuggestion : '',
+      betterPhrasingVi: localEval.naturalExpressionSuggestion !== text ? 'Gợi ý cách nói tự nhiên và lịch sự hơn.' : '',
+      nextHintJp: sessionCompleted ? '' : (params.sampleAnswer || 'ありがとうございます。よろしくお願いします。'),
+      nextHintVi: sessionCompleted ? '' : 'Bạn có thể đáp lại ngắn gọn, lịch sự rồi cảm ơn.',
+      coachMode: 'OFFLINE_TUTOR',
       particleErrors: localEval.particleErrors,
       matchedWhitelistTerms: localEval.matchedWhitelistTerms,
       completedGoals: completed,

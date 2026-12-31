@@ -1,7 +1,7 @@
 import { KanjiItem } from '../../types/kizuna';
 
 export type JlptLevelKey = 'N5' | 'N4' | 'N3' | 'N2' | 'N1';
-export type StudyMode = 'list' | 'flip' | 'quiz';
+export type StudyMode = 'list' | 'flip' | 'quiz' | 'writing';
 
 export const PAGE_SIZE = 40;
 

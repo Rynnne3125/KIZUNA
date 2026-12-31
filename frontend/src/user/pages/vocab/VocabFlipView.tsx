@@ -4,6 +4,7 @@ import { VocabularyItem } from '../../types/kizuna';
 import { SakuraFallingBackground } from '../../components/SakuraFallingBackground';
 import { VocabShuffleToggle } from './VocabShuffleToggle';
 import { VocabFlipCard } from './VocabFlipCard';
+import type { SavedSrsCard } from '../../services/savedCardsService';
 
 interface VocabFlipViewProps {
   studyContainerRef: React.RefObject<HTMLDivElement>;
@@ -30,6 +31,9 @@ interface VocabFlipViewProps {
   onPointerMove: (e: React.PointerEvent) => void;
   onPointerUp: (e: React.PointerEvent) => void;
   onPointerCancel: () => void;
+  savedMap: Map<string, SavedSrsCard>;
+  busyIds: Set<string>;
+  onToggleSave: (item: VocabularyItem) => void;
 }
 
 export const VocabFlipView: React.FC<VocabFlipViewProps> = ({
@@ -56,7 +60,10 @@ export const VocabFlipView: React.FC<VocabFlipViewProps> = ({
   onPointerDown,
   onPointerMove,
   onPointerUp,
-  onPointerCancel
+  onPointerCancel,
+  savedMap,
+  busyIds,
+  onToggleSave
 }) => {
   const activeItem = flipStudyList[flipActiveIndex];
 
@@ -196,6 +203,9 @@ export const VocabFlipView: React.FC<VocabFlipViewProps> = ({
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerCancel}
               onSpeakJapanese={onSpeakJapanese}
+              savedCard={savedMap.get(activeItem.id)}
+              saveBusy={busyIds.has(activeItem.id)}
+              onToggleSave={() => onToggleSave(activeItem)}
             />
           )}
 
@@ -305,6 +315,11 @@ export const VocabFlipView: React.FC<VocabFlipViewProps> = ({
           <h3 style={{ fontSize: 20, fontWeight: 800, color: '#1c2536', marginBottom: 6 }}>
             Hoàn thành bài học từ vựng
           </h3>
+          {learningCount > 0 && (
+            <p style={{ fontSize: 12.5, color: '#9c2a2a', marginBottom: 10 }}>
+              Đã tự động đưa {learningCount} thẻ chưa thuộc vào mục Ôn tập trên Trang chủ.
+            </p>
+          )}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, margin: '20px 0' }}>
             <div style={{ background: '#f1f8f3', border: '1px solid #c6e2ce', borderRadius: 8, padding: 14 }}>

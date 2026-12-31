@@ -40,6 +40,9 @@ public class AiRoleplayTurnRequest {
     private String partnerOpeningVi;
     private String learnerPrompt;
     private String sampleAnswer;
+    private String learnerRole;   // "female" | "male"
+    private String partnerGender; // "female" | "male"
+    private String jlptLevel;
 
     @NotBlank(message = "studentInput không được để trống")
     @Size(max = 500, message = "studentInput tối đa 500 ký tự")
@@ -61,6 +64,7 @@ public class AiRoleplayTurnRequest {
     private List<TurnMessage> history = new ArrayList<>();
     private List<Integer> priorScores = new ArrayList<>();
     private List<String> priorErrors = new ArrayList<>();
+    private List<TurnMessage> sampleDialogue = new ArrayList<>();
 
     public AiRoleplayTurnRequest() {}
 
@@ -90,6 +94,15 @@ public class AiRoleplayTurnRequest {
 
     public String getSampleAnswer() { return sampleAnswer; }
     public void setSampleAnswer(String sampleAnswer) { this.sampleAnswer = sampleAnswer; }
+
+    public String getLearnerRole() { return learnerRole; }
+    public void setLearnerRole(String learnerRole) { this.learnerRole = learnerRole; }
+
+    public String getPartnerGender() { return partnerGender; }
+    public void setPartnerGender(String partnerGender) { this.partnerGender = partnerGender; }
+
+    public String getJlptLevel() { return jlptLevel; }
+    public void setJlptLevel(String jlptLevel) { this.jlptLevel = jlptLevel; }
 
     public String getStudentInput() { return studentInput; }
     public void setStudentInput(String studentInput) { this.studentInput = studentInput; }
@@ -123,4 +136,7 @@ public class AiRoleplayTurnRequest {
 
     public List<String> getPriorErrors() { return priorErrors; }
     public void setPriorErrors(List<String> priorErrors) { this.priorErrors = priorErrors; }
+
+    public List<TurnMessage> getSampleDialogue() { return sampleDialogue; }
+    public void setSampleDialogue(List<TurnMessage> sampleDialogue) { this.sampleDialogue = sampleDialogue; }
 }

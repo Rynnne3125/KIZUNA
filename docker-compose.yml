@@ -12,7 +12,7 @@ services:
       - KIZUNA_SEED_DEMO_USERS=${KIZUNA_SEED_DEMO_USERS:-true}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - KIZUNA_GEMINI_MODEL=${KIZUNA_GEMINI_MODEL:-gemini-3.5-flash-lite}
-      - KIZUNA_GEMINI_ADVANCED_MODEL=${KIZUNA_GEMINI_ADVANCED_MODEL:-gemini-2.5-flash}
+      - KIZUNA_GEMINI_ADVANCED_MODEL=${KIZUNA_GEMINI_ADVANCED_MODEL:-gemini-3.5-flash-lite}
       - KIZUNA_AI_DAILY_LIMIT=${KIZUNA_AI_DAILY_LIMIT:-100}
       - KIZUNA_AI_PER_USER_DAILY_LIMIT=${KIZUNA_AI_PER_USER_DAILY_LIMIT:-25}
       - KIZUNA_LOCAL_LLM_ENABLED=${KIZUNA_LOCAL_LLM_ENABLED:-false}
@@ -66,6 +66,21 @@ services:
     networks:
       - kizuna-net
 
+  # Optional Ollama server for self-hosted conversational AI (requires >=4-6GB extra RAM; OFF by default).
+  # Enable with:
+  #   KIZUNA_LOCAL_LLM_ENABLED=true KIZUNA_LOCAL_LLM_BASE_URL=http://ollama:11434 KIZUNA_LOCAL_LLM_MODEL=qwen2.5:3b docker compose --profile ollama up -d
+  # Then pull a lightweight Japanese-capable model once:
+  #   docker exec -it kizuna-ollama ollama pull qwen2.5:3b
+  ollama:
+    image: ollama/ollama:latest
+    container_name: kizuna-ollama
+    profiles: ["ollama"]
+    restart: unless-stopped
+    volumes:
+      - ollama-data:/root/.ollama
+    networks:
+      - kizuna-net
+
   frontend:
     build:
       context: ./frontend
@@ -81,6 +96,7 @@ services:
 
 volumes:
   tts-cache:
+  ollama-data:
 
 networks:
   kizuna-net:

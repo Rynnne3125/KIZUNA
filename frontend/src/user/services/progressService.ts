@@ -971,7 +971,7 @@ export const progressService = {
   },
 
   /**
-   * Lưu tiến độ bài tập Từ vựng (Flip, Quiz, Typing):
+   * Lưu tiến độ bài tập Từ vựng (Flip, Quiz, Typing, Listening, Speaking):
    * - Ghi nhận các từ vựng mới đã thuộc (không đếm trùng ID đã thuộc trước đó)
    * - Đánh dấu hoàn thành Unit & Mode
    * - Nếu có bất kỳ thay đổi nào trong progress -> tự động cộng điểm & Streak trong ngày
@@ -982,7 +982,7 @@ export const progressService = {
     unitId: string,
     totalUnitWords: number,
     masteredItemIds: string[],
-    mode: 'flip' | 'quiz' | 'typing'
+    mode: 'flip' | 'quiz' | 'typing' | 'listening' | 'speaking' | 'writing'
   ): Promise<boolean> {
     if (!userId || !unitId) return false;
     const prevLearnedIds = new Set(readStringArray(VOCAB_LEARNED_IDS_KEY(userId)));

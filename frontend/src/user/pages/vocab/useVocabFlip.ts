@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { progressService } from '../../services/progressService';
+import { buildVocabCardPayload, savedCardsService } from '../../services/savedCardsService';
 import { VocabularyItem, VocabularyBook, VocabularyUnit } from '../../types/kizuna';
 import { shuffleArray } from './vocabTypes';
 
@@ -73,6 +74,9 @@ export function useVocabFlip({
       });
     } else {
       setLearningIds(prev => new Set(prev).add(currentItem.id));
+      if (currentUserId) {
+        void savedCardsService.saveCard(buildVocabCardPayload(currentItem, 'UNLEARNED')).catch(() => {});
+      }
     }
 
     setSlideDirection('next');

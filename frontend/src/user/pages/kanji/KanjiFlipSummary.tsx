@@ -51,6 +51,11 @@ export const KanjiFlipSummary: React.FC<KanjiFlipSummaryProps> = ({
       <h3 style={{ fontSize: 20, fontWeight: 800, color: '#1c2536', marginBottom: 6 }}>
         Hoàn thành đợt ôn tập chữ Hán
       </h3>
+      {learningCount > 0 && (
+        <p style={{ fontSize: 12.5, color: '#9c2a2a', marginBottom: 10 }}>
+          Đã tự động đưa {learningCount} thẻ chưa thuộc vào mục Ôn tập trên Trang chủ.
+        </p>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, margin: '20px 0' }}>
         <div style={{ background: '#f1f8f3', border: '1px solid #c6e2ce', borderRadius: 8, padding: 14 }}>

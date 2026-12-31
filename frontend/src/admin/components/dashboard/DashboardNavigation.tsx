@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Users, Bot, LayoutDashboard, LogOut,
   TrendingUp, BookOpen, GraduationCap, FileText,
-  Layers, Map, BarChart3, Wrench, Menu, XCircle, Bell, Trophy, Sparkles
+  Layers, Map, BarChart3, Wrench, Menu, XCircle, Bell, Trophy, Sparkles, Headphones
 } from 'lucide-react';
 
 export const ADMIN_MENU_ITEMS = [
@@ -21,6 +21,7 @@ export const ADMIN_MENU_ITEMS = [
   { id: 'exams', icon: GraduationCap, label: 'Đề thi JLPT' },
   { id: 'arena', icon: Trophy, label: 'Bài tập cộng đồng' },
   { id: 'lab-content', icon: Sparkles, label: 'Góc luyện tập' },
+  { id: 'practice-data', icon: Headphones, label: 'Luyện tập & Hội thoại' },
   { id: 'operations', icon: Wrench, label: 'Vận hành & Hệ thống' },
 ];
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BookmarkPlus, Camera, Check, Sparkles } from 'lucide-react';
 import { authService } from '../../services/authService';
 import { fetchWithBackendJwt, formatBackendErrorMessage } from '../../services/backendFetch';
+import { useSavedCards } from '../../hooks/useSavedCards';
 
 interface AnnotatedToken {
   surface: string;
@@ -32,6 +33,7 @@ const SAMPLES = [
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 export const ImmersionPanel: React.FC = () => {
+  const savedCards = useSavedCards();
   const [samples, setSamples] = useState<Array<{ id: string; label: string; text: string }>>(SAMPLES);
   const [text, setText] = useState(SAMPLES[1].text);
   const [learnerLevel, setLearnerLevel] = useState('N5');
@@ -39,7 +41,6 @@ export const ImmersionPanel: React.FC = () => {
   const [ocrNote, setOcrNote] = useState<string | null>(null);
   const [result, setResult] = useState<ImmersionResult | null>(null);
   const [selectedToken, setSelectedToken] = useState<AnnotatedToken | null>(null);
-  const [savedWords, setSavedWords] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -122,22 +123,17 @@ export const ImmersionPanel: React.FC = () => {
   const handleSaveWord = async (tok: AnnotatedToken) => {
     const key = tok.vocabId || tok.baseForm;
     setErrorMsg(null);
-    try {
-      const res = await fetchWithBackendJwt(`${API_BASE_URL}/api/v1/immersion/save-word`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ vocabId: tok.vocabId, surface: tok.baseForm })
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setSavedWords(prev => new Set(prev).add(key));
-    } catch (err) {
-      setErrorMsg(
-        formatBackendErrorMessage(
-          err,
-          'Phiên xác thực máy chủ (Backend JWT) đã hết hạn. Vui lòng đăng xuất và đăng nhập lại để lưu từ vựng.',
-          'lưu từ vựng'
-        )
-      );
+    const ok = await savedCards.toggleSave({
+      itemId: key,
+      itemType: 'VOCABULARY',
+      source: 'IMMERSION',
+      title: tok.baseForm || tok.surface,
+      subtitle: tok.reading || '',
+      meaningVi: tok.meaningVi || '',
+      level: tok.level || learnerLevel
+    });
+    if (!ok && savedCards.error) {
+      setErrorMsg(savedCards.error);
     }
   };
 
@@ -260,11 +256,15 @@ export const ImmersionPanel: React.FC = () => {
               </div>
               <button
                 type="button"
-                disabled={savedWords.has(selectedToken.vocabId || selectedToken.baseForm)}
+                disabled={savedCards.busyIds.has(selectedToken.vocabId || selectedToken.baseForm)}
                 onClick={() => void handleSaveWord(selectedToken)}
-                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-emerald-700 text-white font-bold flex items-center gap-1.5 cursor-pointer"
+                className={`px-4 py-2 rounded-xl text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                  savedCards.isSaved(selectedToken.vocabId || selectedToken.baseForm)
+                    ? 'bg-emerald-700 hover:bg-emerald-800'
+                    : 'bg-teal-600 hover:bg-teal-700'
+                }`}
               >
-                {savedWords.has(selectedToken.vocabId || selectedToken.baseForm) ? (
+                {savedCards.isSaved(selectedToken.vocabId || selectedToken.baseForm) ? (
                   <><Check className="w-4 h-4" /> Đã lưu ôn sau</>
                 ) : (
                   <><BookmarkPlus className="w-4 h-4" /> Lưu để ôn sau</>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React from 'react';
 import { VOCAB_PAGE_CSS } from './vocab/vocabStyles';
 import { useVocabStudy } from './vocab/useVocabStudy';
 import { VocabPageHeader, VocabBookGrid, VocabUnitGrid } from './vocab/VocabSelectionViews';
@@ -7,10 +7,15 @@ import { VocabListView } from './vocab/VocabListView';
 import { VocabFlipView } from './vocab/VocabFlipView';
 import { VocabQuizView } from './vocab/VocabQuizView';
 import { VocabTypingView } from './vocab/VocabTypingView';
-import { AiLessonChallengeModal } from '../components/AiLessonChallengeModal';
+import { VocabListeningView } from './vocab/VocabListeningView';
+import { VocabSpeakingView } from './vocab/VocabSpeakingView';
+import { VocabWritingView } from './vocab/VocabWritingView';
+import { useSavedCards } from '../hooks/useSavedCards';
+import { buildVocabCardPayload } from '../services/savedCardsService';
+import type { VocabularyItem } from '../types/kizuna';
 
 export const VocabPage: React.FC = () => {
-  const [aiChallengeOpen, setAiChallengeOpen] = useState(false);
+  const savedCards = useSavedCards();
   const {
     selectedLevel,
     selectedBook,
@@ -39,20 +44,14 @@ export const VocabPage: React.FC = () => {
     toggleFullscreen,
     flip,
     quiz,
-    typing
+    typing,
+    listening,
+    speaking
   } = useVocabStudy();
 
-  const challengeItems = useMemo(
-    () =>
-      unitVocabList.map(v => ({
-        term: v.kanji || v.term,
-        reading: v.reading || v.hiragana || '',
-        meaning: v.vietnameseMeaning || v.meaning_vi || '',
-        exampleJp: v.exampleSentenceJp || '',
-        exampleVi: v.exampleSentenceVi || ''
-      })),
-    [unitVocabList]
-  );
+  const handleToggleSaveVocab = (item: VocabularyItem) => {
+    void savedCards.toggleSave(buildVocabCardPayload(item, 'SAVED', selectedLevel));
+  };
 
   return (
     <div className="kizuna-vocab-page" style={{
@@ -114,7 +113,17 @@ export const VocabPage: React.FC = () => {
               setCurrentMode('typing');
               typing.initTypingMode();
             }}
-            onOpenAiChallenge={() => setAiChallengeOpen(true)}
+            onSelectListeningMode={() => {
+              setCurrentMode('listening');
+              listening.initListeningMode();
+            }}
+            onSelectSpeakingMode={() => {
+              setCurrentMode('speaking');
+              speaking.initSpeakingMode();
+            }}
+            onSelectWritingMode={() => {
+              setCurrentMode('writing');
+            }}
           />
 
           {loadingUnit ? (
@@ -131,6 +140,12 @@ export const VocabPage: React.FC = () => {
             </div>
           ) : (
             <>
+              {savedCards.error && (
+                <div className="mb-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                  {savedCards.error}
+                </div>
+              )}
+
               {/* CHẾ ĐỘ 0: DANH SÁCH BẢNG TỪ VỰNG */}
               {currentMode === 'list' && (
                 <VocabListView
@@ -138,6 +153,9 @@ export const VocabPage: React.FC = () => {
                   searchTerm={searchTerm}
                   onSearchTermChange={setSearchTerm}
                   onSpeakJapanese={speakJapanese}
+                  savedMap={savedCards.savedMap}
+                  busyIds={savedCards.busyIds}
+                  onToggleSave={handleToggleSaveVocab}
                 />
               )}
 
@@ -168,6 +186,9 @@ export const VocabPage: React.FC = () => {
                   onPointerMove={flip.handlePointerMove}
                   onPointerUp={flip.handlePointerUp}
                   onPointerCancel={flip.handlePointerCancel}
+                  savedMap={savedCards.savedMap}
+                  busyIds={savedCards.busyIds}
+                  onToggleSave={handleToggleSaveVocab}
                 />
               )}
 
@@ -226,19 +247,93 @@ export const VocabPage: React.FC = () => {
                   onRestartAllTyping={typing.restartAllTyping}
                 />
               )}
+              {/* CHẾ ĐỘ 4: DẠNG 4 - LUYỆN NGHE (Phát giọng đã lưu chọn từ vựng đúng) */}
+              {currentMode === 'listening' && (
+                <VocabListeningView
+                  isShuffle={isShuffle}
+                  slideDirection={slideDirection}
+                  unitWordCount={unitVocabList.length}
+                  questions={listening.questions}
+                  activeIndex={listening.activeIndex}
+                  currentQuestion={listening.currentQuestion}
+                  selectedOptionIndex={listening.selectedOptionIndex}
+                  answerChecked={listening.answerChecked}
+                  isCorrect={listening.isCorrect}
+                  isSkipped={listening.isSkipped}
+                  wrongCount={listening.wrongCount}
+                  skippedCount={listening.skippedCount}
+                  correctCount={listening.correctCount}
+                  finished={listening.finished}
+                  speaker={listening.speaker}
+                  playbackRate={listening.playbackRate}
+                  playing={listening.playing}
+                  savedMap={savedCards.savedMap}
+                  busyIds={savedCards.busyIds}
+                  onToggleSave={handleToggleSaveVocab}
+                  onSetSpeaker={listening.setSpeaker}
+                  onSetPlaybackRate={listening.setPlaybackRate}
+                  onReplay={listening.playCurrentAudio}
+                  onSetShuffle={handleSetShuffle}
+                  onReshuffle={handleReshuffleCurrent}
+                  onSelectOption={listening.handleSelectOption}
+                  onSkipQuestion={listening.handleSkipQuestion}
+                  onNextQuestion={listening.handleNextQuestion}
+                  onRestartWrongOrSkipped={listening.restartWrongOrSkipped}
+                  onRestartAll={listening.restartAll}
+                />
+              )}
+
+              {/* CHẾ ĐỘ 5: DẠNG 5 - LUYỆN PHÁT ÂM (Đọc lại & chấm điểm đạt >=80% qua thẻ tiếp) */}
+              {currentMode === 'speaking' && (
+                <VocabSpeakingView
+                  isShuffle={isShuffle}
+                  slideDirection={slideDirection}
+                  unitWordCount={unitVocabList.length}
+                  studyList={speaking.studyList}
+                  activeIndex={speaking.activeIndex}
+                  currentItem={speaking.currentItem}
+                  speaker={speaking.speaker}
+                  playingSample={speaking.playingSample}
+                  recording={speaking.recording}
+                  liveTranscript={speaking.liveTranscript}
+                  referenceCurve={speaking.referenceCurve}
+                  learnerCurve={speaking.learnerCurve}
+                  evaluation={speaking.evaluation}
+                  micError={speaking.micError}
+                  passedCount={speaking.passedCount}
+                  skippedCount={speaking.skippedCount}
+                  finished={speaking.finished}
+                  savedMap={savedCards.savedMap}
+                  busyIds={savedCards.busyIds}
+                  onToggleSave={handleToggleSaveVocab}
+                  onSetSpeaker={speaking.setSpeaker}
+                  onPlaySample={speaking.playSample}
+                  onStartRecording={speaking.startRecording}
+                  onStopRecording={speaking.stopRecording}
+                  onNext={speaking.goNext}
+                  onSetShuffle={handleSetShuffle}
+                  onReshuffle={handleReshuffleCurrent}
+                  onRestartUnpassed={speaking.restartUnpassed}
+                  onRestartAll={speaking.restartAll}
+                />
+              )}
+
+              {/* CHẾ ĐỘ 6: DẠNG 6 - LUYỆN VIẾT (Mẫu quan sát chi tiết KanjiVG & viết tay chấm nét) */}
+              {currentMode === 'writing' && (
+                <VocabWritingView
+                  unitVocabList={unitVocabList}
+                  bookId={selectedBook.bookId}
+                  unitId={selectedUnit.unitId}
+                  unitTitle={selectedUnit.unitTitle}
+                  jlptLevel={selectedLevel}
+                  savedMap={savedCards.savedMap}
+                  busyIds={savedCards.busyIds}
+                  onToggleSave={handleToggleSaveVocab}
+                  onSpeakJapanese={speakJapanese}
+                />
+              )}
             </>
           )}
-
-          <AiLessonChallengeModal
-            isOpen={aiChallengeOpen}
-            kind="VOCAB"
-            level={selectedLevel}
-            bookName={selectedBook.bookName}
-            unitTitle={selectedUnit.unitTitle}
-            items={challengeItems}
-            onClose={() => setAiChallengeOpen(false)}
-            onSpeakJapanese={speakJapanese}
-          />
         </div>
       )}
     </div>
