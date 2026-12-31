@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, GraduationCap, RefreshCw, Send, XCircle } from 'lucide-react';
-import { authService } from '../../services/authService';
+import { fetchWithBackendJwt, formatBackendErrorMessage } from '../../services/backendFetch';
 
 interface ProtegeChallenge {
   id: string;
@@ -36,14 +36,6 @@ export const ProtegeEffectPanel: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const authHeaders = (): HeadersInit => {
-    const jwt = authService.getBackendJwt();
-    return {
-      'Content-Type': 'application/json',
-      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {})
-    };
-  };
-
   const fetchChallenge = async (excludeId?: string) => {
     setLoading(true);
     setErrorMsg(null);
@@ -52,16 +44,22 @@ export const ProtegeEffectPanel: React.FC = () => {
     setCorrected('');
     setExplanation('');
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/ai/protege/challenge`, {
+      const res = await fetchWithBackendJwt(`${API_BASE_URL}/api/v1/ai/protege/challenge`, {
         method: 'POST',
-        headers: authHeaders(),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(excludeId ? { excludeId } : {})
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const env = await res.json();
       setChallenge(env?.data || null);
-    } catch {
-      setErrorMsg('Vui lòng đăng nhập để mở bài tập phát hiện lỗi sai.');
+    } catch (err) {
+      setErrorMsg(
+        formatBackendErrorMessage(
+          err,
+          'Phiên xác thực máy chủ (Backend JWT) đã hết hạn hoặc chưa được tạo. Vui lòng đăng xuất và đăng nhập lại để mở bài tập phát hiện lỗi sai.',
+          'bài tập phát hiện lỗi sai'
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -77,9 +75,9 @@ export const ProtegeEffectPanel: React.FC = () => {
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/ai/protege/audit`, {
+      const res = await fetchWithBackendJwt(`${API_BASE_URL}/api/v1/ai/protege/audit`, {
         method: 'POST',
-        headers: authHeaders(),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           challengeId: challenge.id,
           selectedErrorType: selectedType,
@@ -90,8 +88,14 @@ export const ProtegeEffectPanel: React.FC = () => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const env = await res.json();
       setResult(env?.data || null);
-    } catch {
-      setErrorMsg('Không gửi được bài sửa cho AI Auditor lúc này.');
+    } catch (err) {
+      setErrorMsg(
+        formatBackendErrorMessage(
+          err,
+          'Phiên xác thực máy chủ (Backend JWT) đã hết hạn. Vui lòng đăng xuất và đăng nhập lại để gửi bài sửa.',
+          'kiểm tra bài sửa'
+        )
+      );
     } finally {
       setSubmitting(false);
     }

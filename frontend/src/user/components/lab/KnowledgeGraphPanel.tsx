@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BookmarkPlus, Check, Network, RefreshCw, Sparkles, Volume2 } from 'lucide-react';
-import { authService } from '../../services/authService';
+import { fetchWithBackendJwt, formatBackendErrorMessage } from '../../services/backendFetch';
 import { soundService } from '../../services/soundService';
 
 interface RelatedVocabDetail {
@@ -56,10 +56,7 @@ export const KnowledgeGraphPanel: React.FC = () => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const jwt = authService.getBackendJwt();
-      const res = await fetch(`${API_BASE_URL}/api/v1/knowledge-graph/priority?limit=8`, {
-        headers: jwt ? { Authorization: `Bearer ${jwt}` } : {}
-      });
+      const res = await fetchWithBackendJwt(`${API_BASE_URL}/api/v1/knowledge-graph/priority?limit=8`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const env = await res.json();
       setData(env?.data || null);
@@ -68,8 +65,14 @@ export const KnowledgeGraphPanel: React.FC = () => {
         setSelected(first);
         setActiveVocab(first.relatedVocabDetails?.[0] || null);
       }
-    } catch {
-      setErrorMsg('Vui lòng đăng nhập để xem gợi ý học chữ Hán từ dữ liệu giáo trình.');
+    } catch (err) {
+      setErrorMsg(
+        formatBackendErrorMessage(
+          err,
+          'Phiên xác thực máy chủ (Backend JWT) đã hết hạn hoặc chưa được tạo. Vui lòng đăng xuất và đăng nhập lại để xem gợi ý học chữ Hán.',
+          'gợi ý học chữ Hán'
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -80,17 +83,23 @@ export const KnowledgeGraphPanel: React.FC = () => {
   }, []);
 
   const handleSaveVocab = async (v: RelatedVocabDetail) => {
-    const jwt = authService.getBackendJwt();
-    const res = await fetch(`${API_BASE_URL}/api/v1/immersion/save-word`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {})
-      },
-      body: JSON.stringify({ vocabId: v.id, surface: v.term })
-    });
-    if (res.ok) {
+    setErrorMsg(null);
+    try {
+      const res = await fetchWithBackendJwt(`${API_BASE_URL}/api/v1/immersion/save-word`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vocabId: v.id, surface: v.term })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setSavedIds(prev => new Set(prev).add(v.id));
+    } catch (err) {
+      setErrorMsg(
+        formatBackendErrorMessage(
+          err,
+          'Phiên xác thực máy chủ (Backend JWT) đã hết hạn. Vui lòng đăng xuất và đăng nhập lại để lưu từ vựng.',
+          'lưu từ vựng'
+        )
+      );
     }
   };
 

@@ -3,10 +3,13 @@ package com.kizuna.repository;
 import com.google.api.core.ApiFuture;
 import com.google.cloud.firestore.*;
 import com.kizuna.model.User;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -14,6 +17,7 @@ import java.util.concurrent.TimeoutException;
 @Repository
 public class UserFirestoreRepository {
 
+    private static final Logger logger = LoggerFactory.getLogger(UserFirestoreRepository.class);
     private final Firestore firestore;
     private static final String COLLECTION_NAME = "users";
     private static final long TIMEOUT_SECONDS = 3;
@@ -142,35 +146,38 @@ public class UserFirestoreRepository {
     // FIND BY EMAIL OR USERNAME
     public User findByEmailOrUsername(String identifier) {
         if (firestore == null || identifier == null || identifier.isBlank()) return null;
-        String clean = identifier.trim().toLowerCase();
+        String trimmed = identifier.trim();
+        String clean = trimmed.toLowerCase(Locale.ROOT);
         try {
-            var snapEmail = firestore.collection(COLLECTION_NAME)
-                    .whereEqualTo("email", clean)
-                    .limit(1)
-                    .get()
-                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            if (!snapEmail.isEmpty()) {
-                DocumentSnapshot doc = snapEmail.getDocuments().get(0);
-                User u = doc.toObject(User.class);
-                if (u != null) {
-                    if (u.getId() == null || u.getId().isBlank()) u.setId(doc.getId());
-                    return u;
-                }
+            User byEmail = findFirstByField("email", clean);
+            if (byEmail != null) return byEmail;
+
+            // Preserve original username casing for legacy accounts before falling back to lowercase.
+            User byExactUsername = findFirstByField("username", trimmed);
+            if (byExactUsername != null) return byExactUsername;
+
+            if (!clean.equals(trimmed)) {
+                return findFirstByField("username", clean);
             }
-            var snapUser = firestore.collection(COLLECTION_NAME)
-                    .whereEqualTo("username", clean)
-                    .limit(1)
-                    .get()
-                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            if (!snapUser.isEmpty()) {
-                DocumentSnapshot doc = snapUser.getDocuments().get(0);
-                User u = doc.toObject(User.class);
-                if (u != null) {
-                    if (u.getId() == null || u.getId().isBlank()) u.setId(doc.getId());
-                    return u;
-                }
+        } catch (Exception e) {
+            logger.warn("Firestore findByEmailOrUsername failed for '{}': {}", trimmed, e.getMessage());
+        }
+        return null;
+    }
+
+    private User findFirstByField(String field, String value) throws ExecutionException, InterruptedException, TimeoutException {
+        var snap = firestore.collection(COLLECTION_NAME)
+                .whereEqualTo(field, value)
+                .limit(1)
+                .get()
+                .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        if (!snap.isEmpty()) {
+            DocumentSnapshot doc = snap.getDocuments().get(0);
+            User u = doc.toObject(User.class);
+            if (u != null) {
+                if (u.getId() == null || u.getId().isBlank()) u.setId(doc.getId());
+                return u;
             }
-        } catch (Exception ignored) {
         }
         return null;
     }

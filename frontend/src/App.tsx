@@ -183,6 +183,8 @@ export default function App() {
 
       const offlineAtBoot = isOfflineRef.current;
       if (!offlineAtBoot) {
+        // Silently mint/refresh Backend JWT on restored sessions before users open protected features.
+        void authService.ensureBackendJwt();
         const syncedCount = await syncAllOfflineData(current.id);
         if (syncedCount > 0) {
           setSyncNotice(`Đã đồng bộ ${syncedCount} thay đổi ngoại tuyến thành công!`);

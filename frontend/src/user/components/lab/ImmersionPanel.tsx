@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BookmarkPlus, Camera, Check, Sparkles } from 'lucide-react';
 import { authService } from '../../services/authService';
+import { fetchWithBackendJwt, formatBackendErrorMessage } from '../../services/backendFetch';
 
 interface AnnotatedToken {
   surface: string;
@@ -43,13 +44,12 @@ export const ImmersionPanel: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    const jwt = authService.getBackendJwt();
-    if (!jwt) return;
-    fetch(`${API_BASE_URL}/api/v1/lab/content?kind=READING_SAMPLE`, {
-      headers: { Authorization: `Bearer ${jwt}` }
-    })
+    if (!authService.getCurrentUser()) return;
+    let active = true;
+    fetchWithBackendJwt(`${API_BASE_URL}/api/v1/lab/content?kind=READING_SAMPLE`)
       .then(res => (res.ok ? res.json() : null))
       .then(env => {
+        if (!active) return;
         if (Array.isArray(env?.data) && env.data.length > 0) {
           setSamples(
             env.data.map((d: any) => ({
@@ -61,15 +61,10 @@ export const ImmersionPanel: React.FC = () => {
         }
       })
       .catch(() => {});
-  }, []);
-
-  const authHeaders = (): HeadersInit => {
-    const jwt = authService.getBackendJwt();
-    return {
-      'Content-Type': 'application/json',
-      ...(jwt ? { Authorization: `Bearer ${jwt}` } : {})
+    return () => {
+      active = false;
     };
-  };
+  }, []);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -103,16 +98,22 @@ export const ImmersionPanel: React.FC = () => {
     setErrorMsg(null);
     setSelectedToken(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/immersion/analyze`, {
+      const res = await fetchWithBackendJwt(`${API_BASE_URL}/api/v1/immersion/analyze`, {
         method: 'POST',
-        headers: authHeaders(),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: text.trim(), learnerLevel })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const env = await res.json();
       setResult(env?.data || null);
-    } catch {
-      setErrorMsg('Cần đăng nhập Backend JWT để tách từ bằng Kuromoji và đối chiếu kho SRS cá nhân.');
+    } catch (err) {
+      setErrorMsg(
+        formatBackendErrorMessage(
+          err,
+          'Phiên xác thực máy chủ (Backend JWT) đã hết hạn hoặc chưa được tạo. Vui lòng đăng xuất và đăng nhập lại để tách từ bằng Kuromoji.',
+          'phân tích văn bản tiếng Nhật'
+        )
+      );
     } finally {
       setBusy(false);
     }
@@ -120,13 +121,23 @@ export const ImmersionPanel: React.FC = () => {
 
   const handleSaveWord = async (tok: AnnotatedToken) => {
     const key = tok.vocabId || tok.baseForm;
-    const res = await fetch(`${API_BASE_URL}/api/v1/immersion/save-word`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ vocabId: tok.vocabId, surface: tok.baseForm })
-    });
-    if (res.ok) {
+    setErrorMsg(null);
+    try {
+      const res = await fetchWithBackendJwt(`${API_BASE_URL}/api/v1/immersion/save-word`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vocabId: tok.vocabId, surface: tok.baseForm })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setSavedWords(prev => new Set(prev).add(key));
+    } catch (err) {
+      setErrorMsg(
+        formatBackendErrorMessage(
+          err,
+          'Phiên xác thực máy chủ (Backend JWT) đã hết hạn. Vui lòng đăng xuất và đăng nhập lại để lưu từ vựng.',
+          'lưu từ vựng'
+        )
+      );
     }
   };
 

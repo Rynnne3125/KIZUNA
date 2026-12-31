@@ -115,10 +115,30 @@ async function requestBackendJwtLogin(
   return { token: null, firebaseCustomToken: null };
 }
 
+let inFlightBackendJwtPromise: Promise<string | null> | null = null;
+
+function isJwtExpired(token: string, skewSeconds = 30): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 3 || token.includes('mock_signature')) return true;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload?.exp === 'number') {
+      return payload.exp * 1000 <= Date.now() + skewSeconds * 1000;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 async function requestBackendJwtFromFirebase(
-  fbUser: any
+  fbUser: any,
+  forceIdTokenRefresh = false
 ): Promise<{
   token: string | null;
+  status?: number;
   forbiddenMessage?: string;
   firebaseCustomToken?: string | null;
   userId?: string;
@@ -126,7 +146,7 @@ async function requestBackendJwtFromFirebase(
 }> {
   try {
     if (!fbUser || typeof fbUser.getIdToken !== 'function') return { token: null };
-    const idToken = await fbUser.getIdToken();
+    const idToken = await fbUser.getIdToken(forceIdTokenRefresh);
     if (!idToken) return { token: null };
     const res = await fetch(`${API_BASE_URL}/api/v1/auth/firebase-exchange`, {
       method: 'POST',
@@ -140,9 +160,9 @@ async function requestBackendJwtFromFirebase(
         const errJson = await res.json();
         if (errJson?.message) msg = errJson.message;
       } catch {}
-      return { token: null, forbiddenMessage: msg };
+      return { token: null, status: 403, forbiddenMessage: msg };
     }
-    if (!res.ok) return { token: null };
+    if (!res.ok) return { token: null, status: res.status };
     const payload = await res.json();
     const data = payload?.data;
     const jwt = typeof data?.token === 'string' && data.token.includes('.') ? data.token : null;
@@ -151,6 +171,7 @@ async function requestBackendJwtFromFirebase(
     }
     return {
       token: jwt,
+      status: res.status,
       firebaseCustomToken: typeof data?.firebaseCustomToken === 'string' ? data.firebaseCustomToken : null,
       userId: typeof data?.userId === 'string' ? data.userId : undefined,
       placementCompleted: typeof data?.placementCompleted === 'boolean' ? data.placementCompleted : undefined
@@ -485,10 +506,76 @@ export const authService = {
 
   getBackendJwt(): string | null {
     const jwt = localStorage.getItem(BACKEND_JWT_KEY);
-    if (jwt && jwt.split('.').length === 3) return jwt;
+    if (jwt && !isJwtExpired(jwt)) return jwt;
     const tok = localStorage.getItem(TOKEN_KEY);
-    if (tok && tok.split('.').length === 3 && !tok.includes('mock_signature')) return tok;
+    if (tok && !isJwtExpired(tok)) return tok;
     return null;
+  },
+
+  /**
+   * Ensure a valid, unexpired Spring Boot Backend JWT is stored in localStorage.
+   * Deduplicates concurrent refreshes and safely exchanges the current Firebase user session when missing/expired/rejected.
+   */
+  async ensureBackendJwt(options?: { forceRefresh?: boolean }): Promise<string | null> {
+    const forceRefresh = Boolean(options?.forceRefresh);
+    if (!forceRefresh) {
+      const existing = this.getBackendJwt();
+      if (existing) return existing;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return null;
+    }
+
+    if (inFlightBackendJwtPromise) {
+      return inFlightBackendJwtPromise;
+    }
+
+    inFlightBackendJwtPromise = (async () => {
+      try {
+        if (!auth) return null;
+        if (typeof (auth as any).authStateReady === 'function') {
+          await (auth as any).authStateReady();
+        }
+        const fbUser = auth.currentUser;
+        if (!fbUser) return null;
+
+        const currentUser = this.getCurrentUser();
+        const fbEmail = (
+          fbUser.email ||
+          (Array.isArray(fbUser.providerData)
+            ? fbUser.providerData.find((p: any) => typeof p?.email === 'string' && p.email.trim())?.email
+            : '') ||
+          ''
+        )
+          .trim()
+          .toLowerCase();
+        if (currentUser) {
+          const uiEmail = (currentUser.email || '').trim().toLowerCase();
+          if (fbEmail && uiEmail && fbEmail !== uiEmail) {
+            return null;
+          }
+          if (!fbEmail && fbUser.uid && currentUser.id && fbUser.uid !== currentUser.id) {
+            return null;
+          }
+        }
+
+        const exchange = await requestBackendJwtFromFirebase(fbUser, forceRefresh);
+        if (exchange.token) {
+          return exchange.token;
+        }
+        if (exchange.status === 401 || exchange.status === 403) {
+          localStorage.removeItem(BACKEND_JWT_KEY);
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        inFlightBackendJwtPromise = null;
+      }
+    })();
+
+    return inFlightBackendJwtPromise;
   },
 
   getCurrentUser(): User | null {

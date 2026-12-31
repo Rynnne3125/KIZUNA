@@ -423,6 +423,26 @@ public class UserServiceImpl implements UserService {
             }
         }
 
+        if ((email == null || email.isBlank()) && uid != null && !uid.isBlank()) {
+            // Custom-token sessions for legacy accounts may omit the email claim; resolve via canonical UID.
+            User byUid = userRepository.findById(uid).orElse(null);
+            if (byUid == null && userFirestoreRepository != null) {
+                try {
+                    byUid = userFirestoreRepository.getUserById(uid);
+                } catch (Exception ignored) {
+                }
+            }
+            if (byUid != null && (byUid.isDeleted() || !byUid.isEnabled())) {
+                throw new BadCredentialsException("Account is disabled or deleted");
+            }
+            if (byUid != null && byUid.getEmail() != null && !byUid.getEmail().isBlank()) {
+                email = byUid.getEmail().trim().toLowerCase();
+                if (fullName == null || fullName.isBlank()) {
+                    fullName = byUid.getFullName();
+                }
+            }
+        }
+
         if (email == null || email.isBlank()) {
             throw new BadCredentialsException("Firebase token does not contain a valid email");
         }

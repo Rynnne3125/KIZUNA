@@ -472,4 +472,44 @@ public class AuthAndSettingsRegressionTest {
                 .andExpect(jsonPath("$.data.questions.length()", is(10)))
                 .andExpect(jsonPath("$.data.questions[0].options.length()", is(4)));
     }
+
+    @Test
+    @DisplayName("firebase-exchange resolves legacy custom-token session by UID when email claim is absent and rejects disabled accounts")
+    void firebaseExchangeResolvesUidWithoutEmailClaim() throws Exception {
+        String uid = "usr_legacy_custom_uid";
+        User activeLegacy = new User(uid, "LegacyMixed", "", "Legacy User", "legacy_uid@example.com", "ROLE_USER", true);
+        when(userFirestoreRepository.getUserById(uid)).thenReturn(activeLegacy);
+        when(userFirestoreRepository.findAllByEmail("legacy_uid@example.com")).thenReturn(List.of(activeLegacy));
+
+        // Unsigned dev-fallback JWT containing only sub (uid), no email claim.
+        String payload = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(("{\"sub\":\"" + uid + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String fakeIdToken = "hdr." + payload + ".sig";
+
+        MvcResult exchangeRes = mockMvc.perform(post("/api/v1/auth/firebase-exchange")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("idToken", fakeIdToken))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userId", is(uid)))
+                .andExpect(jsonPath("$.data.email", is("legacy_uid@example.com")))
+                .andExpect(jsonPath("$.data.token", not(emptyOrNullString())))
+                .andReturn();
+
+        String jwt = objectMapper.readTree(exchangeRes.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+        mockMvc.perform(get("/api/v1/knowledge-graph/priority?limit=3")
+                        .header("Authorization", "Bearer " + jwt))
+                .andExpect(status().isOk());
+
+        // Disabled user with same UID must be rejected with 401.
+        String disabledUid = "usr_disabled_uid";
+        User disabled = new User(disabledUid, "disabled", "", "Disabled", "disabled@example.com", "ROLE_USER", false);
+        when(userFirestoreRepository.getUserById(disabledUid)).thenReturn(disabled);
+        String disabledPayload = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(("{\"sub\":\"" + disabledUid + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        mockMvc.perform(post("/api/v1/auth/firebase-exchange")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("idToken", "hdr." + disabledPayload + ".sig"))))
+                .andExpect(status().isUnauthorized());
+    }
 }

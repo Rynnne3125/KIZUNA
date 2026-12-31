@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, HelpCircle, RotateCcw, Volume2 } from 'lucide-react';
 import { FALSE_FRIENDS_DATA, type FalseFriendItem } from '../../data/falseFriendsData';
 import { authService } from '../../services/authService';
+import { fetchWithBackendJwt } from '../../services/backendFetch';
 import { soundService } from '../../services/soundService';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
@@ -15,18 +16,20 @@ export const FalseFriendsRadarPanel: React.FC = () => {
   const [score, setScore] = useState(0);
 
   useEffect(() => {
-    const jwt = authService.getBackendJwt();
-    if (!jwt) return;
-    fetch(`${API_BASE_URL}/api/v1/lab/content?kind=FALSE_FRIEND`, {
-      headers: { Authorization: `Bearer ${jwt}` }
-    })
+    if (!authService.getCurrentUser()) return;
+    let active = true;
+    fetchWithBackendJwt(`${API_BASE_URL}/api/v1/lab/content?kind=FALSE_FRIEND`)
       .then(res => (res.ok ? res.json() : null))
       .then(env => {
+        if (!active) return;
         if (Array.isArray(env?.data) && env.data.length > 0) {
           setItems(env.data as FalseFriendItem[]);
         }
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   const filtered = useMemo(
