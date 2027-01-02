@@ -7,6 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -476,11 +478,53 @@ public class TtsProxyController {
         return null;
     }
 
+    @EventListener(ApplicationReadyEvent.class)
+    public void warmupVoicevoxAsync() {
+        if (!voicevoxEnabled) {
+            return;
+        }
+        Thread warmupThread = new Thread(() -> {
+            int[] speakers = (voicevoxFemaleSpeakerId == voicevoxMaleSpeakerId)
+                    ? new int[]{voicevoxFemaleSpeakerId}
+                    : new int[]{voicevoxFemaleSpeakerId, voicevoxMaleSpeakerId};
+            String probeText = "あ";
+            for (int speakerId : speakers) {
+                try {
+                    long startedMs = System.currentTimeMillis();
+                    byte[] wav = fetchFromVoicevox(probeText, speakerId);
+                    if (wav == null || wav.length <= MIN_VALID_AUDIO_BYTES) {
+                        // Retry once gently in case the VOICEVOX container is still finishing startup
+                        Thread.sleep(8000L);
+                        voicevoxCooldownUntilMs.set(0L);
+                        wav = fetchFromVoicevox(probeText, speakerId);
+                    }
+                    if (wav != null && wav.length > MIN_VALID_AUDIO_BYTES) {
+                        audioCache.put("vv:" + speakerId + ":" + probeText, new CachedAudio(wav, "audio/wav"));
+                        writeDiskCache(voicevoxCacheFile(speakerId, probeText), wav);
+                        logger.info("VOICEVOX warm-up ready for speaker={} in {} ms", speakerId, System.currentTimeMillis() - startedMs);
+                    } else {
+                        logger.warn("VOICEVOX warm-up skipped for speaker={} (engine unreachable)", speakerId);
+                    }
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (Exception e) {
+                    logger.warn("VOICEVOX warm-up error for speaker={}: {}", speakerId, e.getMessage());
+                }
+            }
+        }, "voicevox-warmup");
+        warmupThread.setDaemon(true);
+        warmupThread.start();
+    }
+
     private ResponseEntity<byte[]> audioResponse(byte[] bytes, String contentType, String providerHeader) {
+        CacheControl cacheControl = (providerHeader != null && providerHeader.startsWith("google-translate"))
+                ? CacheControl.noStore()
+                : CacheControl.maxAge(Duration.ofHours(24)).cachePublic();
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, contentType)
                 .header(PROVIDER_HEADER, providerHeader)
-                .cacheControl(CacheControl.maxAge(Duration.ofHours(24)).cachePublic())
+                .cacheControl(cacheControl)
                 .body(bytes);
     }
 

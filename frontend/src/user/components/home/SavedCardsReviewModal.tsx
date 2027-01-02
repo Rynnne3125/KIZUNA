@@ -1,19 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Minimize2,
   RotateCcw,
-  Trash2,
-  Volume2,
   X
 } from 'lucide-react';
 import {
   SavedSrsCard,
-  SrsCardType,
   formatSrsError,
-  isCardFailed,
   savedCardsService
 } from '../../services/savedCardsService';
 import { soundService } from '../../services/soundService';
+import { VocabShuffleToggle } from '../../pages/vocab/VocabShuffleToggle';
+import { SavedReviewFlipCard } from './SavedReviewFlipCard';
 
 interface SavedCardsReviewModalProps {
   isOpen: boolean;
@@ -22,23 +23,14 @@ interface SavedCardsReviewModalProps {
   onCardRemoved?: (itemId: string) => void;
 }
 
-const TYPE_LABEL: Record<SrsCardType, { label: string; kanji: string; cls: string }> = {
-  VOCABULARY: {
-    label: 'Từ vựng',
-    kanji: '語',
-    cls: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
-  },
-  KANJI: {
-    label: 'Kanji',
-    kanji: '漢',
-    cls: 'bg-indigo-50 text-indigo-800 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
-  },
-  GRAMMAR: {
-    label: 'Ngữ pháp',
-    kanji: '文',
-    cls: 'bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800'
+function shuffleCards<T>(list: T[]): T[] {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
   }
-};
+  return copy;
+}
 
 export const SavedCardsReviewModal: React.FC<SavedCardsReviewModalProps> = ({
   isOpen,
@@ -49,31 +41,61 @@ export const SavedCardsReviewModal: React.FC<SavedCardsReviewModalProps> = ({
   const [deck, setDeck] = useState<SavedSrsCard[]>([]);
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [slideDirection, setSlideDirection] = useState<'next' | 'prev'>('next');
+  const [isShuffle, setIsShuffle] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [rememberedIds, setRememberedIds] = useState<string[]>([]);
   const [lapseCards, setLapseCards] = useState<SavedSrsCard[]>([]);
   const [finished, setFinished] = useState(false);
 
+  // Pointer drag / swipe state matching VocabFlipView ergonomics
+  const [dragX, setDragX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const pointerStartXRef = useRef<number | null>(null);
+  const dragMovedRef = useRef(false);
+
+  const resetDeck = useCallback((source: SavedSrsCard[], shuffle: boolean) => {
+    setDeck(shuffle ? shuffleCards(source) : [...source]);
+    setIndex(0);
+    setFlipped(false);
+    setSlideDirection('next');
+    setSubmitting(false);
+    setErrorMsg(null);
+    setRememberedIds([]);
+    setLapseCards([]);
+    setFinished(false);
+    setDragX(0);
+    setIsDragging(false);
+  }, []);
+
   useEffect(() => {
     if (isOpen) {
-      setDeck(cards);
-      setIndex(0);
-      setFlipped(false);
-      setSubmitting(false);
-      setErrorMsg(null);
-      setRememberedIds([]);
-      setLapseCards([]);
-      setFinished(false);
+      resetDeck(cards, false);
+      setIsShuffle(false);
+      setIsFullscreen(false);
+    } else {
+      soundService.stop();
     }
-  }, [isOpen, cards]);
+  }, [isOpen, cards, resetDeck]);
 
   const current = deck[index];
 
-  const handleRate = async (quality: 1 | 3 | 4 | 5) => {
+  const handleSetShuffle = (nextShuffle: boolean) => {
+    setIsShuffle(nextShuffle);
+    resetDeck(cards, nextShuffle);
+  };
+
+  const handleReshuffle = () => {
+    resetDeck(cards, true);
+  };
+
+  const handleRate = useCallback(async (quality: 1 | 3 | 4 | 5) => {
     if (!current || submitting) return;
     setSubmitting(true);
     setErrorMsg(null);
+    setSlideDirection(quality >= 3 ? 'next' : 'prev');
     try {
       await savedCardsService.reviewCard(current.itemId, quality);
       if (quality >= 3) {
@@ -91,8 +113,10 @@ export const SavedCardsReviewModal: React.FC<SavedCardsReviewModalProps> = ({
       setErrorMsg(formatSrsError(err, 'chấm điểm thẻ ôn tập'));
     } finally {
       setSubmitting(false);
+      setDragX(0);
+      setIsDragging(false);
     }
-  };
+  }, [current, deck.length, index, submitting]);
 
   const handleRemoveCurrent = async () => {
     if (!current || submitting) return;
@@ -119,20 +143,64 @@ export const SavedCardsReviewModal: React.FC<SavedCardsReviewModalProps> = ({
     }
   };
 
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if (submitting || finished) return;
+    pointerStartXRef.current = e.clientX;
+    dragMovedRef.current = false;
+    setIsDragging(true);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (pointerStartXRef.current === null || !isDragging) return;
+    const dx = e.clientX - pointerStartXRef.current;
+    if (Math.abs(dx) > 6) dragMovedRef.current = true;
+    setDragX(dx);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (pointerStartXRef.current === null) return;
+    const dx = e.clientX - pointerStartXRef.current;
+    pointerStartXRef.current = null;
+    setIsDragging(false);
+    if (Math.abs(dx) > 85) {
+      void handleRate(dx > 0 ? 4 : 1);
+    } else if (!dragMovedRef.current) {
+      setDragX(0);
+      setFlipped(prev => !prev);
+    } else {
+      setDragX(0);
+    }
+  };
+
+  const handlePointerCancel = () => {
+    pointerStartXRef.current = null;
+    setIsDragging(false);
+    setDragX(0);
+  };
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (e.key === 'Escape') {
-        onClose();
+        if (isFullscreen) setIsFullscreen(false);
+        else onClose();
         return;
       }
-      if (finished || !current) return;
-      if (e.code === 'Space') {
+      if (finished || !current || submitting) return;
+      if (e.key === 'f' || e.key === 'F') {
+        setIsFullscreen(prev => !prev);
+      } else if (e.code === 'Space') {
         e.preventDefault();
         setFlipped(prev => !prev);
-      } else if (flipped && !submitting) {
+      } else if (e.key === 'ArrowLeft' || e.key === 'Tab') {
+        e.preventDefault();
+        void handleRate(1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        void handleRate(4);
+      } else if (flipped) {
         if (e.key === '1') void handleRate(1);
         if (e.key === '2') void handleRate(3);
         if (e.key === '3') void handleRate(4);
@@ -141,265 +209,226 @@ export const SavedCardsReviewModal: React.FC<SavedCardsReviewModalProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, [current, finished, flipped, handleRate, isFullscreen, isOpen, onClose, submitting]);
 
   if (!isOpen) return null;
 
-  const meta = current ? TYPE_LABEL[current.itemType] || TYPE_LABEL.VOCABULARY : TYPE_LABEL.VOCABULARY;
-  const speakText = current
-    ? current.itemType === 'VOCABULARY'
-      ? current.subtitle || current.title || ''
-      : current.title || ''
-    : '';
-
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-6"
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs ${isFullscreen ? 'p-0' : 'p-3 sm:p-6'}`}
       role="dialog"
       aria-modal="true"
       aria-label="Ôn tập thẻ đã lưu và chưa thuộc"
     >
-      <div className="w-full max-w-xl rounded-3xl bg-white dark:bg-slate-900 border border-emerald-100 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
-          <div>
-            <h3 className="text-base font-extrabold text-slate-900 dark:text-white font-jp-serif">
-              Ôn Thẻ Đã Lưu & Chưa Thuộc
+      <style>{`
+        @keyframes cardSlideInNext {
+          0% { opacity: 0; transform: translateX(36px) scale(0.985); }
+          100% { opacity: 1; transform: translateX(0) scale(1); }
+        }
+        @keyframes cardSlideInPrev {
+          0% { opacity: 0; transform: translateX(-36px) scale(0.985); }
+          100% { opacity: 1; transform: translateX(0) scale(1); }
+        }
+      `}</style>
+
+      <div
+        className={`w-full bg-white dark:bg-slate-900 border border-emerald-100 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col ${
+          isFullscreen ? 'h-full rounded-none max-w-none' : 'max-w-2xl rounded-3xl max-h-[92vh]'
+        }`}
+      >
+        {/* Header matching VocabFlipView */}
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 border-b border-slate-100 dark:border-slate-800 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white font-jp-serif">
+              {!finished && deck.length > 0 ? `Thẻ ${index + 1} / ${deck.length}` : 'Ôn Thẻ Đã Lưu'}
             </h3>
-            {!finished && deck.length > 0 && (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Thẻ {index + 1} / {deck.length} • Lịch ôn FSRS-5
-              </p>
+            {!finished && deck.length > 1 && (
+              <VocabShuffleToggle
+                isShuffle={isShuffle}
+                onSetShuffle={handleSetShuffle}
+                onReshuffle={handleReshuffle}
+                orderedTitle="Sắp xếp thẻ theo thứ tự có sẵn"
+                shuffleTitle="Xáo trộn thẻ ngẫu nhiên"
+                reshuffleTitle="Xáo trộn lại thẻ"
+                paddingX={8}
+              />
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng cửa sổ ôn thẻ"
-            className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          <div className="flex items-center gap-2">
+            {!finished && (
+              <span className="hidden sm:inline text-xs text-slate-500 dark:text-slate-400">
+                Đã thuộc: <b className="text-emerald-700 dark:text-emerald-400">{rememberedIds.length}</b> | Chưa thuộc: <b className="text-rose-600 dark:text-rose-400">{lapseCards.length}</b>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(prev => !prev)}
+              aria-label={isFullscreen ? 'Thu nhỏ' : 'Toàn màn hình'}
+              className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Đóng cửa sổ ôn thẻ"
+              className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
-        {/* Progress Bar */}
+        {/* Progress bar matching VocabFlipView */}
         {!finished && deck.length > 0 && (
-          <div className="h-1.5 bg-slate-100 dark:bg-slate-800">
+          <div className="h-1 bg-stone-200 dark:bg-slate-800">
             <div
-              className="h-full bg-emerald-600 transition-all duration-300"
+              className="h-full bg-rose-600 transition-all duration-200"
               style={{ width: `${((index + 1) / Math.max(1, deck.length)) * 100}%` }}
             />
           </div>
         )}
 
-        <div className="p-5 sm:p-6 space-y-5 overflow-y-auto">
+        <div className={`p-4 sm:p-6 overflow-y-auto flex-1 flex flex-col ${isFullscreen ? 'justify-center max-w-2xl w-full mx-auto' : ''}`}>
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold">
+            <div className="mb-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold">
               {errorMsg}
             </div>
           )}
 
           {!finished && current ? (
-            <>
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => setFlipped(prev => !prev)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') setFlipped(prev => !prev);
-                }}
-                className="min-h-[260px] rounded-2xl border border-stone-200 dark:border-slate-700 bg-gradient-to-br from-white to-stone-50 dark:from-slate-800 dark:to-slate-900 p-6 flex flex-col justify-between cursor-pointer select-none shadow-xs"
-              >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${meta.cls}`}>
-                      <span className="font-jp-serif">{meta.kanji}</span>
-                      {meta.label}
-                    </span>
-                    {current.level && (
-                      <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-bold">
-                        {current.level}
-                      </span>
-                    )}
-                    {isCardFailed(current) && (
-                      <span className="px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-bold">
-                        Chưa thuộc
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {speakText && (
-                      <button
-                        type="button"
-                        aria-label="Nghe phát âm"
-                        onClick={e => {
-                          e.stopPropagation();
-                          void soundService.speakJapanese(speakText);
-                        }}
-                        className="p-2 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-400 cursor-pointer"
-                      >
-                        <Volume2 className="w-4 h-4" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      aria-label="Bỏ lưu thẻ này"
-                      title="Bỏ lưu thẻ khỏi danh sách ôn"
-                      onClick={e => {
-                        e.stopPropagation();
-                        void handleRemoveCurrent();
-                      }}
-                      className="p-2 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 hover:border-rose-300 cursor-pointer disabled:opacity-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="my-6 text-center space-y-2.5">
-                  <div className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white font-jp-serif break-words">
-                    {current.title || current.itemId}
-                  </div>
-                  {!flipped ? (
-                    <p className="text-xs text-slate-400 dark:text-slate-500 pt-2">
-                      Chạm vào thẻ hoặc nhấn Space để xem nghĩa & ví dụ
-                    </p>
-                  ) : (
-                    <div className="space-y-3 pt-2 border-t border-stone-200 dark:border-slate-700">
-                      {current.subtitle && (
-                        <div className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
-                          {current.subtitle}
-                        </div>
-                      )}
-                      <div className="text-lg font-extrabold text-rose-700 dark:text-rose-400">
-                        {current.meaningVi || 'Chưa có mô tả nghĩa cho thẻ này.'}
-                      </div>
-                      {current.exampleJp && (
-                        <div className="rounded-xl bg-white/90 dark:bg-slate-950/60 border border-stone-200 dark:border-slate-700 p-3 text-left text-xs space-y-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="font-bold text-slate-900 dark:text-slate-100 font-jp-sans">
-                              {current.exampleJp}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label="Nghe câu ví dụ"
-                              onClick={e => {
-                                e.stopPropagation();
-                                void soundService.speakJapanese(current.exampleJp || '');
-                              }}
-                              className="text-slate-400 hover:text-emerald-600 cursor-pointer shrink-0"
-                            >
-                              <Volume2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          {current.exampleVi && (
-                            <p className="text-slate-600 dark:text-slate-400">{current.exampleVi}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="text-[11px] text-center text-slate-400">
-                  {flipped ? 'Phím tắt: 1 Chưa thuộc • 2 Khó • 3 Nhớ rồi • 4 Rất dễ' : 'Chưa thuộc sẽ được nhắc lại sau 10 phút'}
-                </div>
+            <div className="space-y-4">
+              {/* Compact mobile counters */}
+              <div className="sm:hidden flex items-center justify-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+                <span>Đã thuộc: <b className="text-emerald-700 dark:text-emerald-400">{rememberedIds.length}</b></span>
+                <span>Chưa thuộc: <b className="text-rose-600 dark:text-rose-400">{lapseCards.length}</b></span>
               </div>
 
-              {flipped ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => void handleRate(1)}
-                    className="py-2.5 px-2 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-extrabold hover:bg-rose-100 cursor-pointer disabled:opacity-50"
-                  >
-                    <div>1. Chưa thuộc</div>
-                    <div className="text-[10px] font-medium opacity-80">10 phút</div>
-                  </button>
+              <SavedReviewFlipCard
+                card={current}
+                activeIndex={index}
+                slideDirection={slideDirection}
+                isFullscreen={isFullscreen}
+                isDragging={isDragging}
+                dragX={dragX}
+                isFlipped={flipped}
+                submitting={submitting}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerCancel}
+                onSpeak={txt => void soundService.speakJapanese(txt)}
+                onRemove={() => void handleRemoveCurrent()}
+              />
+
+              {/* Circular swipe-parity buttons (identical feel to VocabFlipView) */}
+              <div className="flex items-center justify-center gap-8 sm:gap-12 pt-1">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleRate(1)}
+                  aria-label="Chưa thuộc"
+                  className="flex flex-col items-center gap-1.5 group cursor-pointer disabled:opacity-50"
+                >
+                  <span className="w-14 h-14 sm:w-12 sm:h-12 rounded-full bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border-[1.5px] border-rose-300 dark:border-rose-800 inline-flex items-center justify-center shadow-xs transition-transform group-hover:scale-105 group-active:scale-95">
+                    <ChevronLeft className="w-7 h-7 sm:w-6 sm:h-6" strokeWidth={2.5} />
+                  </span>
+                  <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">Chưa thuộc</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleRate(4)}
+                  aria-label="Đã thuộc"
+                  className="flex flex-col items-center gap-1.5 group cursor-pointer disabled:opacity-50"
+                >
+                  <span className="w-14 h-14 sm:w-12 sm:h-12 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border-[1.5px] border-emerald-300 dark:border-emerald-800 inline-flex items-center justify-center shadow-xs transition-transform group-hover:scale-105 group-active:scale-95">
+                    <ChevronRight className="w-7 h-7 sm:w-6 sm:h-6" strokeWidth={2.5} />
+                  </span>
+                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Đã thuộc</span>
+                </button>
+              </div>
+
+              {/* Subtle optional fine FSRS buttons only after flipping */}
+              {flipped && (
+                <div className="flex items-center justify-center gap-2 pt-0.5 flex-wrap">
                   <button
                     type="button"
                     disabled={submitting}
                     onClick={() => void handleRate(3)}
-                    className="py-2.5 px-2 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs font-extrabold hover:bg-amber-100 cursor-pointer disabled:opacity-50"
+                    className="px-3 py-1 rounded-full border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-[11px] font-bold cursor-pointer disabled:opacity-50"
                   >
-                    <div>2. Khó</div>
-                    <div className="text-[10px] font-medium opacity-80">Ôn sớm</div>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => void handleRate(4)}
-                    className="py-2.5 px-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-600 text-white text-xs font-extrabold hover:bg-emerald-700 cursor-pointer disabled:opacity-50"
-                  >
-                    <div>3. Nhớ rồi</div>
-                    <div className="text-[10px] font-medium opacity-90">+5 pts</div>
+                    Hơi khó (ôn sớm)
                   </button>
                   <button
                     type="button"
                     disabled={submitting}
                     onClick={() => void handleRate(5)}
-                    className="py-2.5 px-2 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 text-xs font-extrabold hover:bg-teal-100 cursor-pointer disabled:opacity-50"
+                    className="px-3 py-1 rounded-full border border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 text-[11px] font-bold cursor-pointer disabled:opacity-50"
                   >
-                    <div>4. Rất dễ</div>
-                    <div className="text-[10px] font-medium opacity-80">Giãn dài</div>
+                    Rất dễ (giãn dài)
                   </button>
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setFlipped(true)}
-                  className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-extrabold cursor-pointer"
-                >
-                  Lật xem đáp án (Space)
-                </button>
               )}
-            </>
+
+              {/* Touch-first caption with desktop shortcut hint hidden on mobile */}
+              <div className="text-center text-xs text-slate-500 dark:text-slate-400 pt-1">
+                <span>Chạm thẻ để lật · Vuốt trái: chưa thuộc · Vuốt phải: đã thuộc</span>
+                <span className="hidden sm:inline"> · Phím Space / ← →</span>
+              </div>
+            </div>
           ) : (
-            <div className="py-4 text-center space-y-4">
-              <div className="w-14 h-14 mx-auto rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="w-8 h-8" />
+            <div className="py-6 text-center space-y-5 max-w-md mx-auto w-full">
+              <div className="w-12 h-12 mx-auto rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-2xl font-jp-serif font-bold">
+                完
               </div>
               <div>
-                <h4 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                <h4 className="text-xl font-extrabold text-slate-900 dark:text-white">
                   Hoàn thành lượt ôn tập
                 </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Lịch ôn FSRS-5 đã được cập nhật cho từng thẻ.
-                </p>
+                {lapseCards.length > 0 && (
+                  <p className="text-xs text-rose-600 dark:text-rose-400 mt-1">
+                    {lapseCards.length} thẻ chưa thuộc sẽ được nhắc lại sau 10 phút.
+                  </p>
+                )}
               </div>
-              <div className="grid grid-cols-2 gap-3 max-w-xs mx-auto">
-                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-3">
-                  <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Đã nhớ</div>
-                  <div className="text-2xl font-black text-emerald-800 dark:text-emerald-200">{rememberedIds.length}</div>
+
+              <div className="grid grid-cols-2 gap-3.5">
+                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-3.5">
+                  <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">覚えた · ĐÃ THUỘC</div>
+                  <div className="text-2xl font-black text-emerald-800 dark:text-emerald-200 mt-1">{rememberedIds.length}</div>
                 </div>
-                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 p-3">
-                  <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300">Cần ôn lại</div>
-                  <div className="text-2xl font-black text-rose-800 dark:text-rose-200">{lapseCards.length}</div>
+                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 p-3.5">
+                  <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300">まだ · CHƯA THUỘC</div>
+                  <div className="text-2xl font-black text-rose-800 dark:text-rose-200 mt-1">{lapseCards.length}</div>
                 </div>
               </div>
-              <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-2">
+
+              <div className="flex flex-col gap-2.5">
                 {lapseCards.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setDeck(lapseCards);
-                      setIndex(0);
-                      setFlipped(false);
-                      setLapseCards([]);
-                      setFinished(false);
-                    }}
-                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    onClick={() => resetDeck(lapseCards, isShuffle)}
+                    className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" />
-                    Ôn lại {lapseCards.length} thẻ chưa thuộc
+                    Ôn lại các thẻ chưa thuộc ({lapseCards.length} thẻ)
                   </button>
                 )}
                 <button
                   type="button"
+                  onClick={() => resetDeck(cards, isShuffle)}
+                  className="w-full py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  Ôn lại tất cả ({cards.length} thẻ)
+                </button>
+                <button
+                  type="button"
                   onClick={onClose}
-                  className="px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer"
+                  className="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
                 >
                   Đóng
                 </button>
