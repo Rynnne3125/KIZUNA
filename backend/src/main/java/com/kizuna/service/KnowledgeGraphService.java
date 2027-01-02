@@ -6,6 +6,7 @@ import com.kizuna.model.UserSrsItem;
 import com.kizuna.model.VocabularyItem;
 import com.kizuna.repository.CurriculumRepository;
 import com.kizuna.repository.UserSrsRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -29,11 +30,21 @@ public class KnowledgeGraphService {
 
     private final CurriculumRepository curriculumRepository;
     private final UserSrsRepository userSrsRepository;
+    private final PracticeLabContentService labContentService;
     private volatile Map<String, KanjiGraphStats> cachedGraph;
 
     public KnowledgeGraphService(CurriculumRepository curriculumRepository, UserSrsRepository userSrsRepository) {
+        this(curriculumRepository, userSrsRepository, null);
+    }
+
+    @Autowired
+    public KnowledgeGraphService(
+            CurriculumRepository curriculumRepository,
+            UserSrsRepository userSrsRepository,
+            @Autowired(required = false) PracticeLabContentService labContentService) {
         this.curriculumRepository = curriculumRepository;
         this.userSrsRepository = userSrsRepository;
+        this.labContentService = labContentService;
     }
 
     private Map<String, KanjiGraphStats> getGraph() {
@@ -90,6 +101,15 @@ public class KnowledgeGraphService {
             if (s.getItemId() != null) srsByItemId.put(s.getItemId(), s);
         }
 
+        // Read-only overlay from Admin-curated RELATED_KANJI records (never mutates master curriculum)
+        Map<String, Map<String, Object>> adminKanjiOverlay = new HashMap<>();
+        if (labContentService != null) {
+            for (Map<String, Object> row : labContentService.listByKind("RELATED_KANJI")) {
+                String ch = String.valueOf(row.getOrDefault("kanji", "")).trim();
+                if (!ch.isEmpty()) adminKanjiOverlay.put(ch, row);
+            }
+        }
+
         List<Map<String, Object>> candidates = new ArrayList<>();
         for (KanjiGraphStats stats : graph.values()) {
             KanjiItem k = stats.kanji();
@@ -119,8 +139,17 @@ public class KnowledgeGraphService {
                 memoryState = "UNSEEN";
             }
 
+            Map<String, Object> adminOverride = adminKanjiOverlay.get(k.getKanji());
+            double boost = 0.0;
+            String adminNoteVi = "";
+            if (adminOverride != null) {
+                Object rawBoost = adminOverride.get("priorityBoost");
+                if (rawBoost instanceof Number n) boost = Math.max(0.0, Math.min(100.0, n.doubleValue()));
+                adminNoteVi = String.valueOf(adminOverride.getOrDefault("relationNoteVi", "")).trim();
+            }
+
             double unlockWeight = vocabCount + (milestoneCount * 2.5);
-            double impactScore = unlockWeight * (1.0 - Math.min(0.95, retrievability));
+            double impactScore = unlockWeight * (1.0 - Math.min(0.95, retrievability)) + boost;
             if (srs != null && srs.isFailedQueue()) {
                 impactScore *= 1.45;
             }
@@ -146,14 +175,16 @@ public class KnowledgeGraphService {
                     })
                     .toList();
             List<String> sampleTerms = vocabDetails.stream().map(m -> m.get("term")).limit(5).toList();
-            String reasonVi = String.format(
-                    "Ôn chữ %s (%s) giúp nhớ dễ hơn %d từ vựng và %d bài học liên quan%s.",
-                    k.getKanji(),
-                    k.getSinoVietnamese() != null && !k.getSinoVietnamese().isBlank() ? k.getSinoVietnamese() : k.getVietnameseMeaning(),
-                    vocabCount,
-                    milestoneCount,
-                    "URGENT_LAPSE".equals(memoryState) ? " — bạn từng quên chữ này" : ""
-            );
+            String reasonVi = !adminNoteVi.isEmpty()
+                    ? adminNoteVi
+                    : String.format(
+                            "Ôn chữ %s (%s) giúp nhớ dễ hơn %d từ vựng và %d bài học liên quan%s.",
+                            k.getKanji(),
+                            k.getSinoVietnamese() != null && !k.getSinoVietnamese().isBlank() ? k.getSinoVietnamese() : k.getVietnameseMeaning(),
+                            vocabCount,
+                            milestoneCount,
+                            "URGENT_LAPSE".equals(memoryState) ? " — bạn từng quên chữ này" : ""
+                    );
 
             List<String> milestoneTitles = stats.linkedMilestoneIds().stream()
                     .limit(4)
@@ -177,6 +208,8 @@ public class KnowledgeGraphService {
             node.put("memoryState", memoryState);
             node.put("impactScore", Math.round(impactScore * 10.0) / 10.0);
             node.put("reasonVi", reasonVi);
+            node.put("adminCurated", adminOverride != null);
+            if (!adminNoteVi.isEmpty()) node.put("adminNoteVi", adminNoteVi);
             candidates.add(node);
         }
 

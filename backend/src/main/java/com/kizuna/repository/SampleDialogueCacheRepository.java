@@ -95,11 +95,17 @@ public class SampleDialogueCacheRepository {
     }
 
     public List<SampleDialogueCacheEntry> findAll(String milestoneId, String search) {
+        return findAll(milestoneId, search, false);
+    }
+
+    public List<SampleDialogueCacheEntry> findAll(String milestoneId, String search, boolean exactMilestone) {
         hydrateAllIfNeeded();
         String msFilter = milestoneId == null ? "" : milestoneId.trim().toLowerCase(Locale.ROOT);
         String q = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
         return store.values().stream()
-                .filter(e -> msFilter.isEmpty() || safeLower(e.getMilestoneId()).contains(msFilter))
+                .filter(e -> msFilter.isEmpty() || (exactMilestone
+                        ? safeLower(e.getMilestoneId()).equals(msFilter)
+                        : safeLower(e.getMilestoneId()).contains(msFilter)))
                 .filter(e -> q.isEmpty()
                         || safeLower(e.getMilestoneId()).contains(q)
                         || safeLower(e.getScenarioTitle()).contains(q)

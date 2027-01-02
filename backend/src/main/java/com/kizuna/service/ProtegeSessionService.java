@@ -76,20 +76,64 @@ public class ProtegeSessionService {
     );
 
     private final JapaneseMorphAnalyzer morphAnalyzer;
+    private final PracticeLabContentService labContentService;
+
+    public ProtegeSessionService(@Autowired(required = false) JapaneseMorphAnalyzer morphAnalyzer) {
+        this(morphAnalyzer, null);
+    }
 
     @Autowired
-    public ProtegeSessionService(@Autowired(required = false) JapaneseMorphAnalyzer morphAnalyzer) {
+    public ProtegeSessionService(
+            @Autowired(required = false) JapaneseMorphAnalyzer morphAnalyzer,
+            @Autowired(required = false) PracticeLabContentService labContentService) {
         this.morphAnalyzer = morphAnalyzer;
+        this.labContentService = labContentService;
+    }
+
+    private List<ProtegeCase> loadActiveCases() {
+        if (labContentService == null) return CURATED_CASES;
+        List<Map<String, Object>> dynamic = labContentService.listByKind("ERROR_DETECT");
+        if (dynamic.isEmpty()) return CURATED_CASES;
+        List<ProtegeCase> out = new ArrayList<>();
+        for (Map<String, Object> m : dynamic) {
+            String buggy = String.valueOf(m.getOrDefault("buggySentenceJp", "")).trim();
+            String expected = String.valueOf(m.getOrDefault("expectedSentenceJp", "")).trim();
+            if (buggy.isEmpty() || expected.isEmpty()) continue;
+            out.add(new ProtegeCase(
+                    String.valueOf(m.getOrDefault("id", "")),
+                    String.valueOf(m.getOrDefault("level", "N5")),
+                    String.valueOf(m.getOrDefault("errorType", "PARTICLE_MOTION_WO")),
+                    String.valueOf(m.getOrDefault("errorTypeLabel", "Lỗi ngữ pháp / trợ từ")),
+                    String.valueOf(m.getOrDefault("peerName", "AI Bạn học")),
+                    String.valueOf(m.getOrDefault("contextVi", "")),
+                    buggy,
+                    expected,
+                    toStringList(m.get("expectedKeywordsVi")),
+                    String.valueOf(m.getOrDefault("ruleSummaryVi", ""))
+            ));
+        }
+        return out.isEmpty() ? CURATED_CASES : out;
+    }
+
+    private List<String> toStringList(Object raw) {
+        if (raw instanceof List<?> list) {
+            return list.stream().map(String::valueOf).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        }
+        if (raw instanceof String str && !str.isBlank()) {
+            return Arrays.stream(str.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        }
+        return List.of();
     }
 
     public Map<String, Object> getChallenge(String errorTypeFilter, String excludeId) {
-        List<ProtegeCase> pool = CURATED_CASES.stream()
+        List<ProtegeCase> activeCases = loadActiveCases();
+        List<ProtegeCase> pool = activeCases.stream()
                 .filter(c -> errorTypeFilter == null || errorTypeFilter.isBlank()
                         || "RANDOM".equalsIgnoreCase(errorTypeFilter)
                         || c.errorType().equalsIgnoreCase(errorTypeFilter))
                 .filter(c -> excludeId == null || !c.id().equals(excludeId))
                 .toList();
-        if (pool.isEmpty()) pool = CURATED_CASES;
+        if (pool.isEmpty()) pool = activeCases;
 
         ProtegeCase selected = pool.get(new Random().nextInt(pool.size()));
         Map<String, Object> out = new LinkedHashMap<>();
@@ -114,10 +158,22 @@ public class ProtegeSessionService {
             String selectedErrorType,
             String correctedSentenceJp,
             String explanationVi) {
-        ProtegeCase target = CURATED_CASES.stream()
+        return auditCorrection(challengeId, selectedErrorType, correctedSentenceJp, explanationVi, null, "learner", "LEARNER");
+    }
+
+    public Map<String, Object> auditCorrection(
+            String challengeId,
+            String selectedErrorType,
+            String correctedSentenceJp,
+            String explanationVi,
+            String userId,
+            String username,
+            String source) {
+        List<ProtegeCase> activeCases = loadActiveCases();
+        ProtegeCase target = activeCases.stream()
                 .filter(c -> c.id().equals(challengeId))
                 .findFirst()
-                .orElse(CURATED_CASES.get(0));
+                .orElse(activeCases.get(0));
 
         String cleanFix = correctedSentenceJp == null ? "" : correctedSentenceJp.trim()
                 .replaceAll("[。、\\s]", "");
@@ -166,6 +222,7 @@ public class ProtegeSessionService {
             feedbackVi = "Cần chỉnh lại một chút: " + String.join(", ", missing) + ".";
         }
 
+        String engine = morphAnalyzer != null ? "KUROMOJI_AUDITOR_LOCAL" : "RULE_AUDITOR_LOCAL";
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("challengeId", target.id());
         out.put("auditScore", score);
@@ -179,7 +236,25 @@ public class ProtegeSessionService {
         out.put("ruleSummaryVi", target.ruleSummaryVi());
         out.put("auditorFeedbackVi", feedbackVi);
         out.put("remainingSentenceErrors", newErrors);
-        out.put("auditorEngine", morphAnalyzer != null ? "KUROMOJI_AUDITOR_LOCAL" : "RULE_AUDITOR_LOCAL");
+        out.put("auditorEngine", engine);
+
+        if (labContentService != null) {
+            Map<String, Object> evalRecord = new LinkedHashMap<>();
+            evalRecord.put("category", "ERROR_DETECT");
+            evalRecord.put("source", source == null ? "LEARNER" : source);
+            evalRecord.put("itemId", target.id());
+            evalRecord.put("itemLabel", target.buggySentenceJp());
+            evalRecord.put("userId", userId == null ? "" : userId);
+            evalRecord.put("username", username == null ? "learner" : username);
+            evalRecord.put("userInput", correctedSentenceJp == null ? "" : correctedSentenceJp.trim());
+            evalRecord.put("explanationVi", explanationVi == null ? "" : explanationVi.trim());
+            evalRecord.put("score", score);
+            evalRecord.put("maxScore", 10);
+            evalRecord.put("passed", passed);
+            evalRecord.put("feedbackVi", feedbackVi);
+            evalRecord.put("engine", engine);
+            labContentService.recordEvaluation(evalRecord);
+        }
         return out;
     }
 }

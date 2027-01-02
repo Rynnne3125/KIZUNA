@@ -12,11 +12,38 @@ import java.util.Map;
  * and Haruto (male). Every line carries a full Hiragana reading, a real Vietnamese translation,
  * and a verified focusTag that genuinely appears in that sentence.
  */
-final class CuratedSampleDialogues {
+public final class CuratedSampleDialogues {
 
     private CuratedSampleDialogues() {}
 
-    static Map<String, Object> build(AiSampleDialogueRequest req) {
+    /**
+     * Returns curated preview templates for a milestone so Admin can inspect and lock them
+     * inside Milestone -> Quest 4 even before Gemini populates Firestore cache.
+     */
+    public static List<Map<String, Object>> buildPreviewTemplates(String milestoneId) {
+        String ms = safe(milestoneId);
+        List<String> titles = (ms.toLowerCase().contains("b01") || ms.toLowerCase().contains("b02"))
+                ? List.of("Tình huống 1 (mẫu gợi ý)", "Tình huống 2 (mẫu gợi ý)")
+                : List.of("Tình huống 1 (mẫu gợi ý)");
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (String title : titles) {
+            AiSampleDialogueRequest req = new AiSampleDialogueRequest();
+            req.setMilestoneId(ms);
+            req.setScenarioTitle(title);
+            Map<String, Object> built = new LinkedHashMap<>(build(req));
+            built.put("milestoneId", ms);
+            built.put("scenarioTitle", title);
+            built.put("coachMode", "CURATED_TEMPLATE");
+            built.put("lockedByAdmin", false);
+            built.put("updatedBy", "curated-seed");
+            built.put("updatedAt", "");
+            built.put("updatedAtMs", 0L);
+            out.add(built);
+        }
+        return out;
+    }
+
+    public static Map<String, Object> build(AiSampleDialogueRequest req) {
         String msId = safe(req.getMilestoneId()).toLowerCase();
         String title = safe(req.getScenarioTitle()).toLowerCase();
         String female = safeOr(req.getFemaleName(), "Aoi (葵)");

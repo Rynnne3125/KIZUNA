@@ -8,6 +8,8 @@ import {
   GrammarItem
 } from '../types/adminTypes';
 import { aiSenseiService, AiSenseiEvaluationResult } from '../../user/services/aiSenseiService';
+import { QuestRoleplayMode } from '../../user/components/roadmap/quest/QuestRoleplayMode';
+import { soundService } from '../../user/services/soundService';
 import { Badge } from '@/admin/components/ui/badge';
 import { Button } from '@/admin/components/ui/button';
 import {
@@ -555,7 +557,7 @@ export const MilestoneGameplayDemoTab: React.FC<MilestoneGameplayDemoTabProps> =
           { step: 1 as const, label: 'Quest 1: SRS', sub: `${demoCards.length} thẻ`, icon: BookOpen },
           { step: 2 as const, label: 'Quest 2: Quiz', sub: `${demoQuizzes.length} câu`, icon: HelpCircle },
           { step: 3 as const, label: 'Quest 3: Ghép câu', sub: `${demoScrambles.length} câu`, icon: Puzzle },
-          { step: 4 as const, label: 'Quest 4: Sensei', sub: 'AI chấm câu', icon: MessageCircle }
+          { step: 4 as const, label: 'Quest 4: Hội thoại', sub: 'VOICEVOX Aoi–Haruto', icon: MessageCircle }
         ].map(item => {
           const Icon = item.icon;
           const isCurrent = activeStep === item.step;
@@ -915,131 +917,35 @@ export const MilestoneGameplayDemoTab: React.FC<MilestoneGameplayDemoTabProps> =
         </div>
       )}
 
-      {/* QUEST 4: ROLEPLAY & AI SENSEI */}
+      {/* QUEST 4: VOICEVOX 2-STEP SITUATIONAL DIALOGUE DEMO (Aoi <-> Haruto) */}
       {activeStep === 4 && (
-        <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold text-slate-800 dark:text-white flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-emerald-600" />
-              {demoDialogue.title}
-            </span>
-            <Badge variant="outline" className="text-[10px] border-indigo-200 bg-indigo-50 text-indigo-700">
-              AI Sensei Whitelist Check
-            </Badge>
+        <div className="space-y-3">
+          <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900 px-3.5 py-2 text-[11px] text-emerald-900 dark:text-emerald-200">
+            Bản xem thử dùng đúng giao diện <b>Hội thoại thực tế VOICEVOX (Aoi & Haruto)</b> như học viên. Hoàn thành không ghi vào hồ sơ học viên.
           </div>
-
-          <div className="p-3.5 rounded-2xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 space-y-2">
-            <div className="text-[11px] font-bold text-sky-700 dark:text-sky-300">
-              {demoDialogue.partnerName} · {demoDialogue.partnerRole}
-            </div>
-            <div className="text-sm font-extrabold text-slate-900 dark:text-white">{demoDialogue.partnerSpeechJp}</div>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => speakJapanese(demoDialogue.partnerSpeechJp)}
-                className="inline-flex items-center gap-1 text-xs font-bold text-sky-700 hover:underline cursor-pointer"
-              >
-                <Volume2 className="w-3.5 h-3.5" /> Nghe Sensei
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowPartnerVi(prev => !prev)}
-                className="text-xs font-semibold text-slate-500 hover:underline cursor-pointer"
-              >
-                {showPartnerVi ? 'Ẩn nghĩa' : 'Xem nghĩa tiếng Việt'}
-              </button>
-            </div>
-            {showPartnerVi && (
-              <div className="text-xs italic text-sky-800 dark:text-sky-300 pt-1 border-t border-sky-200/70">
-                {demoDialogue.partnerSpeechVi}
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <div className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              Yêu cầu cho học viên: <span className="font-semibold text-slate-900 dark:text-white">{demoDialogue.learnerPrompt}</span>
-            </div>
-            <textarea
-              rows={3}
-              value={roleplayInput}
-              onChange={e => setRoleplayInput(e.target.value)}
-              placeholder="Nhập câu tiếng Nhật thử nghiệm (hoặc bấm Điền câu mẫu để test nhanh)..."
-              className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowSample(prev => !prev)}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:underline cursor-pointer"
-                >
-                  <Lightbulb className="w-3.5 h-3.5" /> {showSample ? 'Ẩn câu mẫu' : 'Xem câu mẫu'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRoleplayInput(demoDialogue.sampleAnswer)}
-                  className="text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
-                >
-                  Điền nhanh câu mẫu
-                </button>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                disabled={!roleplayInput.trim() || evaluating}
-                onClick={handleEvaluateDemoRoleplay}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5 mr-1.5" />
-                {evaluating ? 'AI Sensei đang chấm...' : 'Chấm thử với AI Sensei'}
-              </Button>
-            </div>
-            {showSample && (
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
-                Câu mẫu tham khảo: <strong className="text-slate-900 dark:text-white">{demoDialogue.sampleAnswer}</strong>
-              </div>
-            )}
-          </div>
-
-          {senseiError && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
-              {senseiError}
-            </div>
-          )}
-
-          {senseiResult && (
-            <div
-              className={`p-3.5 rounded-2xl border space-y-2 text-xs ${
-                senseiResult.passed
-                  ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
-                  : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-extrabold text-sm text-slate-900 dark:text-white">
-                  Điểm AI Sensei: {senseiResult.evaluatedScore}/10 ({senseiResult.passed ? 'ĐẠT' : 'CHƯA ĐẠT'})
-                </span>
-                <Badge variant="outline" className="text-[10px]">
-                  {senseiResult.source} · {senseiResult.model}
-                </Badge>
-              </div>
-              <p className="text-slate-700 dark:text-slate-200">{senseiResult.pedagogicalFeedback}</p>
-              {senseiResult.particleErrors.length > 0 && (
-                <ul className="list-disc pl-4 text-rose-700 dark:text-rose-300 space-y-0.5">
-                  {senseiResult.particleErrors.map((err, i) => (
-                    <li key={i}>{err}</li>
-                  ))}
-                </ul>
-              )}
-              {senseiResult.naturalExpressionSuggestion && (
-                <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-700">
-                  <span className="font-bold text-emerald-700 dark:text-emerald-300">Gợi ý tự nhiên: </span>
-                  <span className="font-semibold text-slate-900 dark:text-white">{senseiResult.naturalExpressionSuggestion}</span>
-                </div>
-              )}
-            </div>
-          )}
+          <QuestRoleplayMode
+            milestone={milestone as any}
+            questData={quest4}
+            displayVocabList={demoCards.map(c => ({
+              id: c.id,
+              itemType: c.itemType,
+              term: c.term,
+              reading: c.reading,
+              sinoVietnamese: c.sinoVietnamese,
+              meaning: c.meaning,
+              exampleJp: c.exampleJp,
+              exampleVi: c.exampleVi
+            }))}
+            vocabList={vocabPool as any[]}
+            grammarList={grammarPool as any[]}
+            onAutoSaveQuest={async () => {
+              markStepCompleted(4);
+            }}
+            onSpeakJapanese={text => {
+              void soundService.speakJapanese(text, 0.95);
+            }}
+            onBack={() => markStepCompleted(4)}
+          />
         </div>
       )}
 

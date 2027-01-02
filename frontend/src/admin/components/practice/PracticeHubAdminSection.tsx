@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Database, Headphones, MessageCircle, Mic, PenTool, RefreshCw, Sparkles, Volume2 } from 'lucide-react';
 import { adminPracticeService, type PracticeOverviewDto } from '../../services/adminPracticeService';
-import { SampleDialoguesAdminTab } from './SampleDialoguesAdminTab';
 import { PracticeSessionsAdminTab } from './PracticeSessionsAdminTab';
 
 export const PracticeHubAdminSection: React.FC = () => {
-  const [tab, setTab] = useState<'overview' | 'dialogues' | 'sessions'>('overview');
+  const [tab, setTab] = useState<'overview' | 'sessions'>('overview');
   const [overview, setOverview] = useState<PracticeOverviewDto | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -34,15 +33,15 @@ export const PracticeHubAdminSection: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
             <Headphones className="w-5 h-5 text-emerald-600" />
-            <span>Quản lý Luyện tập & Hội thoại mẫu</span>
+            <span>Lịch sử Luyện tập & VOICEVOX</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Cache Firestore `sample_dialogue_cache` giúp tái sử dụng hội thoại mẫu miễn phí (tiết kiệm tối đa quota Gemini) và lưu lịch sử `user_practice_sessions`.
+            Theo dõi lịch sử luyện nghe, phát âm, luyện viết, trạng thái máy phát VOICEVOX và bộ nhớ đệm audio.
           </p>
         </div>
 
@@ -55,17 +54,15 @@ export const PracticeHubAdminSection: React.FC = () => {
         </button>
       </div>
 
-      {/* Sub-navigation */}
       <div className="flex gap-2 flex-wrap border-b border-slate-200 dark:border-slate-800 pb-3">
         {[
           { id: 'overview', label: 'Tổng quan & VOICEVOX' },
-          { id: 'dialogues', label: `Hội thoại mẫu (${overview?.sampleDialogueCacheCount ?? 0})` },
           { id: 'sessions', label: `Lịch sử luyện tập (${overview?.totalSessions ?? 0})` }
         ].map(t => (
           <button
             key={t.id}
             type="button"
-            onClick={() => setTab(t.id as 'overview' | 'dialogues' | 'sessions')}
+            onClick={() => setTab(t.id as 'overview' | 'sessions')}
             className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
               tab === t.id
                 ? 'bg-emerald-600 text-white'
@@ -79,7 +76,6 @@ export const PracticeHubAdminSection: React.FC = () => {
 
       {tab === 'overview' && (
         <div className="space-y-4">
-          {/* 5 skills KPI */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             {skillCards.map(sc => {
               const Icon = sc.icon;
@@ -100,7 +96,6 @@ export const PracticeHubAdminSection: React.FC = () => {
             })}
           </div>
 
-          {/* VOICEVOX + AI status cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-2 text-xs">
               <div className="flex items-center gap-2 font-extrabold text-sm text-slate-900 dark:text-white">
@@ -129,7 +124,6 @@ export const PracticeHubAdminSection: React.FC = () => {
             </div>
           </div>
 
-          {/* Top weak items */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-2.5">
             <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">Top mục học viên hay sai / cần ôn lại</h4>
             {overview?.topWeakItems && overview.topWeakItems.length > 0 ? (
@@ -147,7 +141,6 @@ export const PracticeHubAdminSection: React.FC = () => {
         </div>
       )}
 
-      {tab === 'dialogues' && <SampleDialoguesAdminTab />}
       {tab === 'sessions' && <PracticeSessionsAdminTab />}
     </div>
   );

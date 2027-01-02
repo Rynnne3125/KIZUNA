@@ -2,28 +2,65 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Users, Bot, LayoutDashboard, LogOut,
-  TrendingUp, BookOpen, GraduationCap, FileText,
+  BookOpen, GraduationCap, FileText,
   Layers, Map, BarChart3, Wrench, Menu, XCircle, Bell, Trophy, Sparkles, Headphones
 } from 'lucide-react';
 
-export const ADMIN_MENU_ITEMS = [
-  { id: 'overview', icon: LayoutDashboard, label: 'Tổng quan' },
-  { id: 'analytics', icon: TrendingUp, label: 'Phân tích Học tập' },
-  { id: 'reports', icon: BarChart3, label: 'Báo cáo & Thống kê' },
-  { id: 'users', icon: Users, label: 'Người dùng' },
-  { id: 'notifications', icon: Bell, label: 'Thông báo Push' },
-  { id: 'audits', icon: Bot, label: 'Giám sát AI' },
-  { id: 'stages', icon: Map, label: 'Chặng học' },
-  { id: 'milestones', icon: Layers, label: 'Cột mốc' },
-  { id: 'vocabulary', icon: BookOpen, label: 'Từ vựng' },
-  { id: 'grammar', icon: FileText, label: 'Ngữ pháp' },
-  { id: 'kanji', icon: FileText, label: 'Kanji' },
-  { id: 'exams', icon: GraduationCap, label: 'Đề thi JLPT' },
-  { id: 'arena', icon: Trophy, label: 'Bài tập cộng đồng' },
-  { id: 'lab-content', icon: Sparkles, label: 'Góc luyện tập' },
-  { id: 'practice-data', icon: Headphones, label: 'Luyện tập & Hội thoại' },
-  { id: 'operations', icon: Wrench, label: 'Vận hành & Hệ thống' },
+export interface AdminMenuItem {
+  id: string;
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+}
+
+export interface AdminMenuGroup {
+  id: string;
+  label: string;
+  items: AdminMenuItem[];
+}
+
+export const ADMIN_MENU_GROUPS: AdminMenuGroup[] = [
+  {
+    id: 'overview-group',
+    label: 'Tổng quan',
+    items: [
+      { id: 'overview', icon: LayoutDashboard, label: 'Tổng quan' },
+      { id: 'reports', icon: BarChart3, label: 'Báo cáo & Phân tích' }
+    ]
+  },
+  {
+    id: 'curriculum-group',
+    label: 'Nội dung học tập',
+    items: [
+      { id: 'stages', icon: Map, label: 'Chặng học' },
+      { id: 'milestones', icon: Layers, label: 'Cột mốc & Quest' },
+      { id: 'vocabulary', icon: BookOpen, label: 'Từ vựng' },
+      { id: 'grammar', icon: FileText, label: 'Ngữ pháp' },
+      { id: 'kanji', icon: FileText, label: 'Kanji' },
+      { id: 'exams', icon: GraduationCap, label: 'Đề thi JLPT' }
+    ]
+  },
+  {
+    id: 'practice-group',
+    label: 'Thực hành & Cộng đồng',
+    items: [
+      { id: 'lab-content', icon: Sparkles, label: 'Góc luyện tập' },
+      { id: 'arena', icon: Trophy, label: 'Bài tập cộng đồng' },
+      { id: 'practice-data', icon: Headphones, label: 'Lịch sử & VOICEVOX' }
+    ]
+  },
+  {
+    id: 'system-group',
+    label: 'Người dùng & Hệ thống',
+    items: [
+      { id: 'users', icon: Users, label: 'Người dùng' },
+      { id: 'notifications', icon: Bell, label: 'Thông báo Push' },
+      { id: 'audits', icon: Bot, label: 'Giám sát AI' },
+      { id: 'operations', icon: Wrench, label: 'Vận hành & Hệ thống' }
+    ]
+  }
 ];
+
+export const ADMIN_MENU_ITEMS: AdminMenuItem[] = ADMIN_MENU_GROUPS.flatMap(g => g.items);
 
 interface MobileDrawerProps {
   isOpen: boolean;
@@ -57,7 +94,6 @@ export const AdminMobileDrawer: React.FC<MobileDrawerProps> = ({
           transition={{ type: 'spring', damping: 25, stiffness: 220 }}
           className="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-r border-emerald-100 dark:border-slate-800 z-50 flex flex-col shadow-2xl lg:hidden"
         >
-          {/* Mobile Sidebar Header */}
           <div className="h-16 flex items-center justify-between px-5 border-b border-emerald-100/70 dark:border-slate-800">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-green-700 flex items-center justify-center text-white font-extrabold text-lg shadow-sm shadow-emerald-600/30">
@@ -81,34 +117,36 @@ export const AdminMobileDrawer: React.FC<MobileDrawerProps> = ({
             </button>
           </div>
 
-          {/* Mobile Menu List */}
-          <div className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
-            <div className="px-3 text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2">
-              Danh mục quản trị
-            </div>
-            {ADMIN_MENU_ITEMS.map(item => {
-              const isActive = activeMenu === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    onSelectMenu(item.id);
-                    onClose();
-                  }}
-                  className={`w-full flex items-center h-11 px-3.5 rounded-xl font-semibold text-sm transition-all cursor-pointer ${
-                    isActive
-                      ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/25'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800/80 hover:text-emerald-700 dark:hover:text-emerald-400'
-                  }`}
-                >
-                  <item.icon className="w-4 h-4 mr-3 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
+          <div className="flex-1 py-4 px-3 space-y-4 overflow-y-auto">
+            {ADMIN_MENU_GROUPS.map(group => (
+              <div key={group.id} className="space-y-1">
+                <div className="px-3 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">
+                  {group.label}
+                </div>
+                {group.items.map(item => {
+                  const isActive = activeMenu === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        onSelectMenu(item.id);
+                        onClose();
+                      }}
+                      className={`w-full flex items-center h-10 px-3.5 rounded-xl font-semibold text-sm transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/25'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800/80 hover:text-emerald-700 dark:hover:text-emerald-400'
+                      }`}
+                    >
+                      <item.icon className="w-4 h-4 mr-3 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </div>
 
-          {/* Mobile Footer: Logout Only */}
           {onLogout && (
             <div className="p-4 border-t border-emerald-100/70 dark:border-slate-800">
               <button
@@ -141,10 +179,10 @@ export const AdminDesktopSidebar: React.FC<DesktopSidebarProps> = ({
 }) => (
   <motion.aside
     initial={false}
-    animate={{ width: isSidebarOpen ? 270 : 80 }}
+    animate={{ width: isSidebarOpen ? 268 : 78 }}
     className="hidden lg:flex h-full bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-r border-emerald-100/80 dark:border-slate-800 flex-col relative z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)]"
   >
-    <div className="h-20 flex items-center px-5 border-b border-emerald-100/70 dark:border-slate-800">
+    <div className="h-16 flex items-center px-5 border-b border-emerald-100/70 dark:border-slate-800 shrink-0">
       <div className="flex items-center gap-3 overflow-hidden">
         <div className="w-10 h-10 bg-gradient-to-br from-emerald-600 to-green-700 rounded-xl flex items-center justify-center shrink-0 shadow-md shadow-emerald-600/25 text-white font-extrabold text-xl">
           絆
@@ -164,49 +202,62 @@ export const AdminDesktopSidebar: React.FC<DesktopSidebarProps> = ({
       </div>
     </div>
 
-    <div className="flex-1 py-6 px-3 space-y-1.5 overflow-y-auto">
-      <AnimatePresence>
-        {isSidebarOpen && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="px-3 text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-3">
-            Menu Quản trị
-          </motion.div>
-        )}
-      </AnimatePresence>
+    <div className="flex-1 py-2.5 px-3 space-y-2.5 overflow-y-auto">
+      {ADMIN_MENU_GROUPS.map((group, gIdx) => (
+        <div key={group.id} className="space-y-0.5">
+          {isSidebarOpen ? (
+            <div className="px-3 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-0.5">
+              {group.label}
+            </div>
+          ) : (
+            gIdx > 0 && <div className="mx-2 my-1.5 border-t border-slate-200 dark:border-slate-800" />
+          )}
 
-      {ADMIN_MENU_ITEMS.map(item => {
-        const isActive = activeMenu === item.id;
-        return (
-          <button
-            key={item.id}
-            onClick={() => onSelectMenu(item.id)}
-            className={`w-full flex items-center h-11 px-3.5 rounded-xl transition-all duration-200 group relative overflow-hidden cursor-pointer ${
-              isActive ? 'text-white' : 'text-slate-600 dark:text-slate-400 hover:bg-emerald-50 dark:hover:bg-slate-800 hover:text-emerald-800 dark:hover:text-emerald-300'
-            }`}
-            title={item.label}
-          >
-            {isActive && (
-              <motion.div layoutId="activeMenu" className="absolute inset-0 bg-gradient-to-r from-emerald-600 to-green-600 rounded-xl shadow-xs" />
-            )}
-            <item.icon className={`w-4 h-4 shrink-0 relative z-10 transition-transform duration-200 ${isActive ? '' : 'group-hover:scale-110'}`} />
-            <AnimatePresence>
-              {isSidebarOpen && (
-                <motion.span initial={{ opacity: 0, width: 0 }} animate={{ opacity: 1, width: 'auto' }} exit={{ opacity: 0, width: 0 }} className="ml-3 font-semibold text-sm whitespace-nowrap relative z-10">
-                  {item.label}
-                </motion.span>
-              )}
-            </AnimatePresence>
-          </button>
-        );
-      })}
+          {group.items.map(item => {
+            const isActive = activeMenu === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => onSelectMenu(item.id)}
+                className={`w-full flex items-center h-9 px-3 rounded-xl transition-all duration-200 group relative overflow-hidden cursor-pointer ${
+                  isActive
+                    ? 'text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-emerald-50 dark:hover:bg-slate-800 hover:text-emerald-800 dark:hover:text-emerald-300'
+                }`}
+                title={item.label}
+              >
+                {isActive && (
+                  <motion.div
+                    layoutId="activeMenu"
+                    className="absolute inset-0 bg-gradient-to-r from-emerald-600 to-green-600 rounded-xl shadow-xs"
+                  />
+                )}
+                <item.icon className={`w-4 h-4 shrink-0 relative z-10 transition-transform duration-200 ${isActive ? '' : 'group-hover:scale-110'}`} />
+                <AnimatePresence>
+                  {isSidebarOpen && (
+                    <motion.span
+                      initial={{ opacity: 0, width: 0 }}
+                      animate={{ opacity: 1, width: 'auto' }}
+                      exit={{ opacity: 0, width: 0 }}
+                      className="ml-3 font-semibold text-[13px] whitespace-nowrap relative z-10 truncate"
+                    >
+                      {item.label}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </button>
+            );
+          })}
+        </div>
+      ))}
     </div>
 
-    {/* Desktop Footer: Logout Only (Đã bỏ hoàn toàn nút Giao diện học viên) */}
     {onLogout && (
-      <div className="p-3 border-t border-emerald-100/70 dark:border-slate-800">
+      <div className="p-2.5 border-t border-emerald-100/70 dark:border-slate-800 shrink-0">
         <button
           onClick={onLogout}
           title="Đăng xuất khỏi hệ thống"
-          className="w-full flex items-center h-10 px-3 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 dark:hover:text-rose-400 transition-colors group cursor-pointer"
+          className="w-full flex items-center h-9 px-3 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 dark:hover:text-rose-400 transition-colors group cursor-pointer"
         >
           <LogOut className="w-4 h-4 shrink-0 group-hover:-translate-x-1 transition-transform" />
           <AnimatePresence>

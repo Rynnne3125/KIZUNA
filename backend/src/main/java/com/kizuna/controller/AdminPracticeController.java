@@ -9,6 +9,7 @@ import com.kizuna.repository.PracticeSessionRepository;
 import com.kizuna.repository.SampleDialogueCacheRepository;
 import com.kizuna.security.UserPrincipal;
 import com.kizuna.service.AiRuntimeService;
+import com.kizuna.service.CuratedSampleDialogues;
 import com.kizuna.service.SampleDialogueService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -70,11 +71,42 @@ public class AdminPracticeController {
     @GetMapping("/sample-dialogues")
     public ResponseEntity<ApiResponse<List<SampleDialogueCacheEntry>>> listSampleDialogues(
             @RequestParam(required = false) String milestoneId,
-            @RequestParam(required = false) String search) {
-        return ResponseEntity.ok(ApiResponse.success(
-                "Lấy danh sách hội thoại mẫu thành công",
-                dialogueCacheRepository.findAll(milestoneId, search)
-        ));
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false, defaultValue = "false") boolean exactMilestone,
+            @RequestParam(required = false, defaultValue = "false") boolean includeCurated) {
+        List<SampleDialogueCacheEntry> saved = dialogueCacheRepository.findAll(milestoneId, search, exactMilestone);
+        if (!includeCurated || milestoneId == null || milestoneId.isBlank()) {
+            return ResponseEntity.ok(ApiResponse.success("Lấy danh sách hội thoại mẫu thành công", saved));
+        }
+
+        List<SampleDialogueCacheEntry> combined = new java.util.ArrayList<>(saved);
+        java.util.Set<String> savedTitles = new java.util.HashSet<>();
+        for (SampleDialogueCacheEntry s : saved) {
+            if (s.getScenarioTitle() != null) savedTitles.add(s.getScenarioTitle().trim().toLowerCase(java.util.Locale.ROOT));
+        }
+        int idx = 1;
+        for (Map<String, Object> tpl : CuratedSampleDialogues.buildPreviewTemplates(milestoneId.trim())) {
+            String title = String.valueOf(tpl.getOrDefault("scenarioTitle", "Tình huống " + idx));
+            if (savedTitles.contains(title.trim().toLowerCase(java.util.Locale.ROOT))) {
+                idx++;
+                continue;
+            }
+            SampleDialogueCacheEntry entry = new SampleDialogueCacheEntry();
+            entry.setId("curated__" + milestoneId.trim().replaceAll("[^a-zA-Z0-9_-]", "_") + "__" + (idx++));
+            entry.setMilestoneId(milestoneId.trim());
+            entry.setScenarioTitle(title);
+            entry.setScenarioSummaryVi(String.valueOf(tpl.getOrDefault("scenarioSummaryVi", "")));
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> lines = (List<Map<String, Object>>) tpl.getOrDefault("lines", List.of());
+            entry.setLines(lines);
+            entry.setCoachMode("CURATED_TEMPLATE");
+            entry.setLockedByAdmin(false);
+            entry.setUpdatedBy("curated-seed");
+            entry.setUpdatedAt("");
+            entry.setUpdatedAtMs(0L);
+            combined.add(entry);
+        }
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách hội thoại mẫu thành công", combined));
     }
 
     @PostMapping("/sample-dialogues")

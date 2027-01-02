@@ -35,13 +35,16 @@ public class OneSignalNotificationService {
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
     private static final String CAMPAIGNS_COLLECTION = "notification_campaigns";
     private static final String USER_NOTIFICATIONS_COLLECTION = "user_notifications";
+    private static final String USER_NOTIFICATION_READS_COLLECTION = "user_notification_reads";
     private static final String FCM_TOKENS_COLLECTION = "user_fcm_tokens";
+    private static final int MAX_STORED_READ_IDS = 500;
 
     private final Firestore firestore;
     private volatile String vapidKey;
 
     private final Map<String, NotificationCampaign> campaigns = new ConcurrentHashMap<>();
     private final Map<String, UserNotificationItem> inAppNotifications = new ConcurrentHashMap<>();
+    private final Map<String, Set<String>> userReadIds = new ConcurrentHashMap<>();
     private final Map<String, DeviceTokenRecord> fcmTokens = new ConcurrentHashMap<>();
 
     public static class DeviceTokenRecord {
@@ -128,6 +131,23 @@ public class OneSignalNotificationService {
             }
         } catch (Exception e) {
             logger.debug("Skipping remote user_notifications load (non-fatal): {}", e.getMessage());
+        }
+
+        try {
+            List<QueryDocumentSnapshot> readDocs = firestore.collection(USER_NOTIFICATION_READS_COLLECTION)
+                    .get().get(3, TimeUnit.SECONDS).getDocuments();
+            for (QueryDocumentSnapshot doc : readDocs) {
+                Object rawIds = doc.get("readIds");
+                if (rawIds instanceof List<?> list) {
+                    Set<String> ids = ConcurrentHashMap.newKeySet();
+                    for (Object o : list) {
+                        if (o != null && !String.valueOf(o).isBlank()) ids.add(String.valueOf(o).trim());
+                    }
+                    userReadIds.put(doc.getId(), ids);
+                }
+            }
+        } catch (Exception e) {
+            logger.debug("Skipping remote user_notification_reads load (non-fatal): {}", e.getMessage());
         }
 
         try {
@@ -283,6 +303,92 @@ public class OneSignalNotificationService {
         }
     }
 
+    private String sanitizeReadDocKey(String userId) {
+        if (userId == null) return "";
+        return userId.trim().replaceAll("[^a-zA-Z0-9._-]", "_");
+    }
+
+    public Set<String> getReadNotificationIds(String userId) {
+        String key = sanitizeReadDocKey(userId);
+        if (key.isEmpty()) return Set.of();
+        Set<String> cached = userReadIds.get(key);
+        if (cached != null) return Collections.unmodifiableSet(new HashSet<>(cached));
+        if (firestore != null) {
+            try {
+                var snap = firestore.collection(USER_NOTIFICATION_READS_COLLECTION).document(key)
+                        .get().get(2, TimeUnit.SECONDS);
+                if (snap != null && snap.exists()) {
+                    Object rawIds = snap.get("readIds");
+                    Set<String> loaded = ConcurrentHashMap.newKeySet();
+                    if (rawIds instanceof List<?> list) {
+                        for (Object o : list) {
+                            if (o != null && !String.valueOf(o).isBlank()) loaded.add(String.valueOf(o).trim());
+                        }
+                    }
+                    userReadIds.put(key, loaded);
+                    return Collections.unmodifiableSet(new HashSet<>(loaded));
+                }
+            } catch (Exception e) {
+                logger.debug("Firestore read for user_notification_reads {} skipped: {}", key, e.getMessage());
+            }
+        }
+        return Set.of();
+    }
+
+    public Set<String> markNotificationsRead(String userId, Collection<String> notificationIds) {
+        String key = sanitizeReadDocKey(userId);
+        if (key.isEmpty()) return Set.of();
+
+        Set<String> existing = userReadIds.computeIfAbsent(key, k -> {
+            Set<String> seed = ConcurrentHashMap.newKeySet();
+            if (firestore != null) {
+                try {
+                    var snap = firestore.collection(USER_NOTIFICATION_READS_COLLECTION).document(k)
+                            .get().get(2, TimeUnit.SECONDS);
+                    if (snap != null && snap.exists() && snap.get("readIds") instanceof List<?> list) {
+                        for (Object o : list) {
+                            if (o != null && !String.valueOf(o).isBlank()) seed.add(String.valueOf(o).trim());
+                        }
+                    }
+                } catch (Exception e) {
+                    logger.debug("Firestore hydrate for readIds {} skipped: {}", k, e.getMessage());
+                }
+            }
+            return seed;
+        });
+
+        boolean changed = false;
+        if (notificationIds != null) {
+            for (String rawId : notificationIds) {
+                if (rawId != null && !rawId.isBlank() && existing.add(rawId.trim())) {
+                    changed = true;
+                }
+            }
+        }
+
+        List<String> trimmed = new ArrayList<>(existing);
+        if (trimmed.size() > MAX_STORED_READ_IDS) {
+            trimmed = trimmed.subList(trimmed.size() - MAX_STORED_READ_IDS, trimmed.size());
+            Set<String> capped = ConcurrentHashMap.newKeySet();
+            capped.addAll(trimmed);
+            userReadIds.put(key, capped);
+        }
+
+        if (changed && firestore != null) {
+            try {
+                Map<String, Object> doc = new LinkedHashMap<>();
+                doc.put("userId", userId.trim());
+                doc.put("readIds", trimmed);
+                doc.put("updatedAt", Instant.now().toString());
+                firestore.collection(USER_NOTIFICATION_READS_COLLECTION).document(key)
+                        .set(doc).get(3, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                logger.warn("Firestore persist for user_notification_reads {} failed: {}", key, e.getMessage());
+            }
+        }
+        return Collections.unmodifiableSet(new HashSet<>(userReadIds.getOrDefault(key, Set.of())));
+    }
+
     public List<UserNotificationItem> listNotificationsForUser(String userId, String username, int limit) {
         return listNotificationsForUser(userId, username, null, limit);
     }
@@ -292,6 +398,7 @@ public class OneSignalNotificationService {
         String normId = userId != null ? userId.trim().toLowerCase(Locale.ROOT) : "";
         String normName = username != null ? username.trim().toLowerCase(Locale.ROOT) : "";
         String normEmail = email != null ? email.trim().toLowerCase(Locale.ROOT) : "";
+        Set<String> readSet = !normId.isEmpty() ? getReadNotificationIds(userId) : Set.of();
 
         return inAppNotifications.values().stream()
                 .filter(item -> matchesUser(item, normId, normName, normEmail))
@@ -300,6 +407,7 @@ public class OneSignalNotificationService {
                         Comparator.reverseOrder()
                 ))
                 .limit(safeLimit)
+                .map(item -> item.copyWithRead(item.getId() != null && readSet.contains(item.getId())))
                 .collect(Collectors.toList());
     }
 

@@ -2,15 +2,21 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Sparkles, Volume2, AlertTriangle } from 'lucide-react';
 import {
   PITCH_MINIMAL_PAIRS,
+  type PitchPairItem,
   buildSimulatedLearnerCurve,
   computePitchDtwScore,
   estimateFrameF0,
   normalizeF0Contour,
   resampleCurve
 } from '../../services/acousticCoach';
+import { authService } from '../../services/authService';
+import { fetchWithBackendJwt } from '../../services/backendFetch';
 import { soundService } from '../../services/soundService';
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
 export const PitchAccentCoachPanel: React.FC = () => {
+  const [pairs, setPairs] = useState<PitchPairItem[]>(PITCH_MINIMAL_PAIRS);
   const [selectedId, setSelectedId] = useState(PITCH_MINIMAL_PAIRS[0].id);
   const [recording, setRecording] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
@@ -28,8 +34,43 @@ export const PitchAccentCoachPanel: React.FC = () => {
   const samplesRef = useRef<number[]>([]);
   const rafRef = useRef<number | null>(null);
 
-  const item = PITCH_MINIMAL_PAIRS.find(p => p.id === selectedId) || PITCH_MINIMAL_PAIRS[0];
+  const item = pairs.find(p => p.id === selectedId) || pairs[0] || PITCH_MINIMAL_PAIRS[0];
   const targetResampled = resampleCurve(item.targetCurve, 32);
+
+  useEffect(() => {
+    if (!authService.getCurrentUser()) return;
+    let active = true;
+    fetchWithBackendJwt(`${API_BASE_URL}/api/v1/lab/content?kind=PITCH_ACCENT`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(env => {
+        if (!active || !Array.isArray(env?.data) || env.data.length === 0) return;
+        const mapped: PitchPairItem[] = env.data
+          .filter((d: any) => d?.word && Array.isArray(d?.morae) && Array.isArray(d?.pattern) && d.morae.length > 0)
+          .map((d: any) => ({
+            id: String(d.id),
+            word: String(d.word),
+            reading: String(d.reading || ''),
+            meaningVi: String(d.meaningVi || ''),
+            contrastWord: String(d.contrastWord || ''),
+            contrastMeaningVi: String(d.contrastMeaningVi || ''),
+            morae: d.morae.map(String),
+            pattern: d.pattern.map((n: any) => (Number(n) > 0 ? 1 : 0)),
+            patternLabel: String(d.patternLabel || 'H/L'),
+            targetCurve: Array.isArray(d.targetCurve) && d.targetCurve.length >= 2
+              ? d.targetCurve.map(Number)
+              : d.pattern.map((n: any) => (Number(n) > 0 ? 2.6 : -2.0)),
+            vietnameseTrapVi: String(d.vietnameseTrapVi || '')
+          }));
+        if (mapped.length > 0) {
+          setPairs(mapped);
+          setSelectedId(prev => (mapped.some(p => p.id === prev) ? prev : mapped[0].id));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     setLearnerCurve(null);
@@ -213,7 +254,7 @@ export const PitchAccentCoachPanel: React.FC = () => {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap gap-2">
-        {PITCH_MINIMAL_PAIRS.map(pair => (
+        {pairs.map(pair => (
           <button
             key={pair.id}
             type="button"

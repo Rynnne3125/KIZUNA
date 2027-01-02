@@ -31,7 +31,6 @@ import { GrammarSection } from '../components/dashboard/GrammarSection';
 import { ExamsSection } from '../components/dashboard/ExamsSection';
 import { KanjiSection } from '../components/dashboard/KanjiSection';
 import { ReportsSection } from '../components/dashboard/ReportsSection';
-import { AnalyticsSection } from '../components/dashboard/AnalyticsSection';
 import { NotificationsSection } from '../components/dashboard/NotificationsSection';
 import { CommunityArenaSection } from '../components/CommunityArenaSection';
 import { PracticeLabAdminSection } from '../components/PracticeLabAdminSection';
@@ -65,14 +64,23 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const VALID_ADMIN_TABS = useMemo(() => new Set(ADMIN_MENU_ITEMS.map(i => i.id)), []);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [reportsSubTab, setReportsSubTab] = useState<'summary' | 'funnel'>(() => {
+    if (typeof window !== 'undefined') {
+      const fromUrl = new URLSearchParams(window.location.search).get('tab');
+      if (fromUrl === 'analytics') return 'funnel';
+    }
+    return 'summary';
+  });
   const [activeMenu, setActiveMenu] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const validIds = new Set(ADMIN_MENU_ITEMS.map(i => i.id));
       const params = new URLSearchParams(window.location.search);
       const fromUrl = params.get('tab');
+      if (fromUrl === 'analytics') return 'reports';
       if (fromUrl && validIds.has(fromUrl)) return fromUrl;
       try {
         const fromSession = sessionStorage.getItem('kizuna_admin_active_tab');
+        if (fromSession === 'analytics') return 'reports';
         if (fromSession && validIds.has(fromSession)) return fromSession;
       } catch {}
     }
@@ -288,7 +296,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       <AdminMobileDrawer
         isOpen={isMobileMenuOpen}
         activeMenu={activeMenu}
-        onSelectMenu={setActiveMenu}
+        onSelectMenu={id => {
+          if (id === 'analytics') {
+            setReportsSubTab('funnel');
+            setActiveMenu('reports');
+          } else {
+            if (id === 'reports') setReportsSubTab('summary');
+            setActiveMenu(id);
+          }
+        }}
         onClose={() => setIsMobileMenuOpen(false)}
         onLogout={onLogout}
       />
@@ -297,7 +313,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       <AdminDesktopSidebar
         isSidebarOpen={isSidebarOpen}
         activeMenu={activeMenu}
-        onSelectMenu={setActiveMenu}
+        onSelectMenu={id => {
+          if (id === 'analytics') {
+            setReportsSubTab('funnel');
+            setActiveMenu('reports');
+          } else {
+            if (id === 'reports') setReportsSubTab('summary');
+            setActiveMenu(id);
+          }
+        }}
         onLogout={onLogout}
       />
 
@@ -345,12 +369,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       onRefreshGovernance={refreshGovernanceData}
                     />
                   )}
-                  {activeMenu === 'analytics' && (
-                    <AnalyticsSection
-                      analytics={analytics}
+                  {activeMenu === 'arena' && <CommunityArenaSection milestones={milestones} stages={stages} />}
+                  {activeMenu === 'lab-content' && <PracticeLabAdminSection />}
+                  {activeMenu === 'practice-data' && <PracticeHubAdminSection />}
+                  {activeMenu === 'reports' && (
+                    <ReportsSection
                       users={users}
+                      contentStats={contentStats}
+                      analytics={analytics}
                       stages={stages}
                       milestones={milestones}
+                      initialSubTab={reportsSubTab}
                       onEditMilestone={m => {
                         setEditingMilestone(m);
                         setIsMilestoneDrawerOpen(true);
@@ -358,10 +387,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       onOpenContentModal={openContentModal}
                     />
                   )}
-                  {activeMenu === 'arena' && <CommunityArenaSection milestones={milestones} />}
-                  {activeMenu === 'lab-content' && <PracticeLabAdminSection />}
-                  {activeMenu === 'practice-data' && <PracticeHubAdminSection />}
-                  {activeMenu === 'reports' && <ReportsSection users={users} contentStats={contentStats} />}
                   {activeMenu === 'users' && (
                     <UsersSection
                       users={users}

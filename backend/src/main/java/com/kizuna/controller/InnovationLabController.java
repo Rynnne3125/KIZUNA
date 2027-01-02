@@ -81,11 +81,15 @@ public class InnovationLabController {
 
     @PostMapping("/ai/protege/audit")
     public ResponseEntity<ApiResponse<Map<String, Object>>> auditProtegeCorrection(
+            @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody ProtegeAuditRequest req) {
+        String userId = principal != null ? principal.getId() : null;
+        String username = principal != null ? principal.getUsername() : "learner";
         return ResponseEntity.ok(ApiResponse.success(
                 "AI Auditor đã hoàn tất đánh giá bài sửa lỗi",
                 protegeSessionService.auditCorrection(
-                        req.challengeId(), req.selectedErrorType(), req.correctedSentenceJp(), req.explanationVi())));
+                        req.challengeId(), req.selectedErrorType(), req.correctedSentenceJp(), req.explanationVi(),
+                        userId, username, "LEARNER")));
     }
 
     @PostMapping("/immersion/analyze")

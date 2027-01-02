@@ -11,6 +11,7 @@ import {
   VocabularyItem
 } from '../types/adminTypes';
 import { adminService } from '../services/adminService';
+import { Quest4VoiceDialogueEditor } from './Quest4VoiceDialogueEditor';
 import { Badge } from '@/admin/components/ui/badge';
 import { Button } from '@/admin/components/ui/button';
 import { Input } from '@/admin/components/ui/input';
@@ -932,11 +933,15 @@ export const QuestExerciseEditor: React.FC<QuestExerciseEditorProps> = ({
   };
 
   return (
-    <div className="mt-3 p-3.5 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/15 space-y-3">
-      <div className="text-xs font-extrabold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-        <MessageCircle className="w-4 h-4" />
-        <span>Tình huống Đối thoại AI Sensei ({dialogues.length} tình huống)</span>
-      </div>
+    <div className="mt-3 space-y-3">
+      {/* Persistent VOICEVOX Aoi <-> Haruto sample dialogue CRUD */}
+      <Quest4VoiceDialogueEditor milestoneId={milestoneId} />
+
+      <div className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/15 space-y-3">
+        <div className="text-xs font-extrabold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+          <MessageCircle className="w-4 h-4" />
+          <span>Kịch bản mở đầu cho hội thoại 1-1 ({dialogues.length} tình huống)</span>
+        </div>
 
       {dialogues.length > 0 && (
         <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
@@ -982,6 +987,7 @@ export const QuestExerciseEditor: React.FC<QuestExerciseEditorProps> = ({
             + Thêm tình huống
           </Button>
         </div>
+      </div>
       </div>
     </div>
   );

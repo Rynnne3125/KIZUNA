@@ -308,6 +308,24 @@ paths:
           description: Recent practice sessions returned
         '401':
           description: Missing or invalid JWT bearer token
+  /api/v1/notifications/{id}/read:
+    post:
+      tags: [Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Mark a notification as read for the authenticated user (persisted to `user_notification_reads`)
+      responses:
+        '200':
+          description: Read state saved
+        '401':
+          description: Missing or invalid JWT bearer token
+  /api/v1/notifications/read-all:
+    post:
+      tags: [Notifications]
+      security: [{ bearerAuth: [] }]
+      summary: Mark all (or specified) notifications as read for the authenticated user
+      responses:
+        '200':
+          description: Read states saved
   /api/v1/admin/practice/overview:
     get:
       tags: [Admin]
@@ -323,6 +341,19 @@ paths:
       tags: [Admin]
       security: [{ bearerAuth: [] }]
       summary: List cached and admin-curated Quest 4 sample dialogues (`sample_dialogue_cache`)
+      parameters:
+        - in: query
+          name: milestoneId
+          schema: { type: string }
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: exactMilestone
+          schema: { type: boolean, default: false }
+        - in: query
+          name: includeCurated
+          schema: { type: boolean, default: false }
       responses:
         '200':
           description: List returned
@@ -333,6 +364,58 @@ paths:
       responses:
         '201':
           description: Created and cached
+  /api/v1/admin/lab/content:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: List Practice Lab content (FALSE_FRIEND, READING_SAMPLE, RELATED_KANJI, ERROR_DETECT, PITCH_ACCENT)
+      parameters:
+        - in: query
+          name: kind
+          schema: { type: string }
+      responses:
+        '200':
+          description: Items returned
+    post:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Create a Practice Lab item (persisted to `practice_lab_items`)
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validation error
+  /api/v1/admin/lab/content/{id}:
+    put:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Update a Practice Lab item
+      responses:
+        '200':
+          description: Updated
+    delete:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Delete a Practice Lab item
+      responses:
+        '200':
+          description: Deleted
+  /api/v1/admin/lab/evaluations:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: List recent AI/Kuromoji evaluations and speaking/practice summary for Practice Lab
+      responses:
+        '200':
+          description: Evaluation summary and list returned
+  /api/v1/admin/lab/evaluate-preview:
+    post:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      summary: Run error-detection evaluator preview with optional guarded Gemini review
+      responses:
+        '200':
+          description: Evaluation preview returned
   /api/v1/admin/practice/sample-dialogues/{id}:
     put:
       tags: [Admin]

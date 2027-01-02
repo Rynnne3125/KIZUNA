@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, CheckCircle2, FileText, Plus, RefreshCw, Search, Trash2, Trophy, X } from 'lucide-react';
-import type { Milestone } from '../types/adminTypes';
+import type { Milestone, Stage } from '../types/adminTypes';
 import { authService } from '../../user/services/authService';
 
 interface WhitelistOption {
@@ -31,11 +31,37 @@ interface CommunityQuizSetDto {
 
 interface CommunityArenaSectionProps {
   milestones: Milestone[];
+  stages?: Stage[];
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
-export const CommunityArenaSection: React.FC<CommunityArenaSectionProps> = ({ milestones }) => {
+function inferMilestoneLevel(m: Milestone, stageMap: Map<string, Stage>): string {
+  const direct = String(m.jlptLevel || '').toUpperCase();
+  if (/^N[1-5]$/.test(direct)) return direct;
+  const stage = stageMap.get(m.stageId || m.stage_id || '');
+  const stageLvl = String(stage?.jlptLevel || stage?.title || '').toUpperCase();
+  const stageMatch = stageLvl.match(/\bN[1-5]\b/);
+  if (stageMatch) return stageMatch[0];
+  const idMatch = `${m.id} ${m.title || ''}`.toUpperCase().match(/\bN[1-5]\b/);
+  if (idMatch) return idMatch[0];
+  if (/minna_b\d+/i.test(m.id)) {
+    const num = Number((m.id.match(/b(\d+)/i) || [])[1] || 0);
+    return num > 25 ? 'N4' : 'N5';
+  }
+  return '';
+}
+
+function formatMilestoneLabel(m: Milestone, stageMap: Map<string, Stage>): string {
+  const lvl = inferMilestoneLevel(m, stageMap);
+  const title = (m.title || '').trim();
+  if (title) return lvl ? `${lvl} · ${title}` : title;
+  const stage = stageMap.get(m.stageId || m.stage_id || '');
+  if (stage?.title) return `${stage.title} · ${m.id}`;
+  return m.id;
+}
+
+export const CommunityArenaSection: React.FC<CommunityArenaSectionProps> = ({ milestones, stages = [] }) => {
   const [sets, setSets] = useState<CommunityQuizSetDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -49,6 +75,8 @@ export const CommunityArenaSection: React.FC<CommunityArenaSectionProps> = ({ mi
   const [secondsPerQuestion, setSecondsPerQuestion] = useState(20);
   const [published, setPublished] = useState(true);
   const [selectedMilestones, setSelectedMilestones] = useState<string[]>(['ms_minna_b01']);
+  const [milestoneFilterLevel, setMilestoneFilterLevel] = useState<string>('ALL');
+  const [milestoneSearch, setMilestoneSearch] = useState('');
 
   const [vocabPool, setVocabPool] = useState<WhitelistOption[]>([]);
   const [kanjiPool, setKanjiPool] = useState<WhitelistOption[]>([]);
@@ -113,7 +141,25 @@ export const CommunityArenaSection: React.FC<CommunityArenaSectionProps> = ({ mi
     void loadWhitelistPool(selectedMilestones, level, poolSearch);
   }, [selectedMilestones, level, poolSearch]);
 
-  const milestoneOptions = useMemo(() => milestones.slice(0, 60), [milestones]);
+  const stageMap = useMemo(() => new Map(stages.map(s => [s.id, s])), [stages]);
+  const milestoneLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of milestones) {
+      map.set(m.id, formatMilestoneLabel(m, stageMap));
+    }
+    return map;
+  }, [milestones, stageMap]);
+
+  const milestoneOptions = useMemo(() => {
+    const q = milestoneSearch.trim().toLowerCase();
+    return milestones.filter(m => {
+      const lvl = inferMilestoneLevel(m, stageMap);
+      if (milestoneFilterLevel !== 'ALL' && lvl !== milestoneFilterLevel) return false;
+      if (!q) return true;
+      const label = formatMilestoneLabel(m, stageMap).toLowerCase();
+      return label.includes(q) || m.id.toLowerCase().includes(q);
+    });
+  }, [milestones, stageMap, milestoneFilterLevel, milestoneSearch]);
 
   const toggleMilestone = (id: string) => {
     setSelectedMilestones(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
@@ -282,7 +328,7 @@ export const CommunityArenaSection: React.FC<CommunityArenaSectionProps> = ({ mi
             <select
               value={level}
               onChange={e => setLevel(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+              className="w-full h-10 py-0 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs leading-normal"
             >
               {['N5', 'N4', 'N3', 'N2', 'N1', 'MIXED'].map(lvl => (
                 <option key={lvl} value={lvl}>{lvl === 'MIXED' ? 'Tổng hợp (MIXED)' : lvl}</option>
@@ -328,28 +374,79 @@ export const CommunityArenaSection: React.FC<CommunityArenaSectionProps> = ({ mi
           </label>
         </div>
 
-        <div className="space-y-2">
-          <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
-            Lọc nguồn dữ liệu theo cột mốc ({selectedMilestones.length} đã chọn — để trống để tìm toàn bộ cấp độ):
-          </div>
-          <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-            {milestoneOptions.map(m => {
-              const active = selectedMilestones.includes(m.id);
-              return (
+        <div className="space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
+              Chọn bài học / cột mốc nguồn ({selectedMilestones.length} đã chọn — để trống để lấy toàn bộ cấp độ):
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {['ALL', 'N5', 'N4', 'N3', 'N2', 'N1'].map(lvl => (
                 <button
-                  key={m.id}
+                  key={lvl}
                   type="button"
-                  onClick={() => toggleMilestone(m.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border ${
-                    active
+                  onClick={() => setMilestoneFilterLevel(lvl)}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                    milestoneFilterLevel === lvl
                       ? 'bg-emerald-600 text-white border-emerald-600'
                       : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                   }`}
                 >
-                  {m.id}
+                  {lvl === 'ALL' ? 'Tất cả' : lvl}
                 </button>
-              );
-            })}
+              ))}
+              <div className="relative">
+                <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                <input
+                  value={milestoneSearch}
+                  onChange={e => setMilestoneSearch(e.target.value)}
+                  placeholder="Tìm tên bài..."
+                  className="h-7 pl-6 pr-2 w-36 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-[11px]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {selectedMilestones.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {selectedMilestones.map(id => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => toggleMilestone(id)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold cursor-pointer hover:bg-emerald-700"
+                  title={`Mã gốc: ${id} (bấm để bỏ chọn)`}
+                >
+                  <span>{milestoneLabelMap.get(id) || id}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+            {milestoneOptions.length === 0 ? (
+              <div className="text-[11px] text-slate-500 p-1">Không tìm thấy bài học phù hợp.</div>
+            ) : (
+              milestoneOptions.map(m => {
+                const active = selectedMilestones.includes(m.id);
+                const readable = milestoneLabelMap.get(m.id) || m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => toggleMilestone(m.id)}
+                    title={`Mã bài học: ${m.id}`}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors ${
+                      active
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                    }`}
+                  >
+                    {readable}
+                  </button>
+                );
+              })
+            )}
           </div>
         </div>
 
@@ -472,6 +569,23 @@ export const CommunityArenaSection: React.FC<CommunityArenaSectionProps> = ({ mi
               <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800">{s.vocabCount} từ · {s.kanjiCount} kanji · {s.grammarCount} ngữ pháp</span>
               <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800">{s.questionCount} câu · {s.secondsPerQuestion}s/câu</span>
             </div>
+            {s.milestoneIds && s.milestoneIds.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {s.milestoneIds.slice(0, 4).map(msId => (
+                  <span
+                    key={msId}
+                    className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-[10px] font-semibold border border-emerald-200/70 dark:border-emerald-800"
+                  >
+                    {milestoneLabelMap.get(msId) || msId}
+                  </span>
+                ))}
+                {s.milestoneIds.length > 4 && (
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 text-[10px] font-semibold">
+                    +{s.milestoneIds.length - 4} bài khác
+                  </span>
+                )}
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               <button type="button" onClick={() => handleEdit(s)} className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-bold cursor-pointer">
                 Chỉnh sửa

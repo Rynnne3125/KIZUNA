@@ -1,16 +1,40 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { BarList } from '@tremor/react';
+import { BarChart3, TrendingDown } from 'lucide-react';
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/admin/components/ui/table';
 import { Badge } from '@/admin/components/ui/badge';
-import { AdminUser } from '../../types/adminTypes';
+import { AdminUser, LearningAnalyticsData, Milestone, Stage } from '../../types/adminTypes';
+import { ContentKind } from '../ContentEditorModal';
 import { BentoBox } from './BentoBox';
+import { AnalyticsSection } from './AnalyticsSection';
 
 export interface ReportsSectionProps {
   users: AdminUser[];
   contentStats: Array<{ name: string; value: number }>;
+  analytics: LearningAnalyticsData | null;
+  stages: Stage[];
+  milestones: Milestone[];
+  initialSubTab?: 'summary' | 'funnel';
+  onEditMilestone: (milestone: Milestone) => void;
+  onOpenContentModal: (kind: ContentKind, item: any) => void;
 }
 
-export const ReportsSection: React.FC<ReportsSectionProps> = ({ users, contentStats }) => {
+export const ReportsSection: React.FC<ReportsSectionProps> = ({
+  users,
+  contentStats,
+  analytics,
+  stages,
+  milestones,
+  initialSubTab = 'summary',
+  onEditMilestone,
+  onOpenContentModal
+}) => {
+  const [subTab, setSubTab] = useState<'summary' | 'funnel'>(initialSubTab);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
   const levelCounts: Record<string, number> = {
     'Tân binh': 0,
     'N5': 0,
@@ -40,7 +64,48 @@ export const ReportsSection: React.FC<ReportsSectionProps> = ({ users, contentSt
     .slice(0, 6);
 
   return (
-    <div className="grid grid-cols-12 gap-4 sm:gap-6 pb-8 w-full min-w-0">
+    <div className="space-y-4 sm:space-y-6 pb-8 w-full min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl bg-white dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700 gap-1">
+          <button
+            type="button"
+            onClick={() => setSubTab('summary')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              subTab === 'summary'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" /> Báo cáo tổng hợp
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('funnel')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              subTab === 'funnel'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <TrendingDown className="w-3.5 h-3.5" /> Phễu rơi rụng & Điểm nghẽn
+          </button>
+        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Gộp Báo cáo tổng hợp và Phân tích học tập giúp xác định bài học khó để cân bằng lộ trình.
+        </p>
+      </div>
+
+      {subTab === 'funnel' ? (
+        <AnalyticsSection
+          analytics={analytics}
+          users={users}
+          stages={stages}
+          milestones={milestones}
+          onEditMilestone={onEditMilestone}
+          onOpenContentModal={onOpenContentModal}
+        />
+      ) : (
+        <div className="grid grid-cols-12 gap-4 sm:gap-6 w-full min-w-0">
       <BentoBox colSpan="col-span-12 sm:col-span-4 md:col-span-4">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Tổng XP toàn hệ thống</div>
         <div className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-800 dark:text-white truncate">{totalXpSystem.toLocaleString()} XP</div>
@@ -160,6 +225,8 @@ export const ReportsSection: React.FC<ReportsSectionProps> = ({ users, contentSt
           </Table>
         </div>
       </BentoBox>
+        </div>
+      )}
     </div>
   );
 };

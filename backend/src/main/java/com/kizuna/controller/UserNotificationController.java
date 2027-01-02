@@ -52,6 +52,40 @@ public class UserNotificationController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thông báo thành công", items));
     }
 
+    @PostMapping("/{id}/read")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> markAsRead(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable("id") String id) {
+        if (principal == null || principal.getId() == null || principal.getId().isBlank()) {
+            return ResponseEntity.status(401).body(ApiResponse.error("Vui lòng đăng nhập để lưu trạng thái đã đọc."));
+        }
+        var updated = notificationService.markNotificationsRead(principal.getId(), List.of(id));
+        return ResponseEntity.ok(ApiResponse.success("Đã lưu trạng thái đã đọc", Map.of(
+                "notificationId", id,
+                "readCount", updated.size()
+        )));
+    }
+
+    @PostMapping("/read-all")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> markAllAsRead(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestBody(required = false) Map<String, List<String>> body) {
+        if (principal == null || principal.getId() == null || principal.getId().isBlank()) {
+            return ResponseEntity.status(401).body(ApiResponse.error("Vui lòng đăng nhập để lưu trạng thái đã đọc."));
+        }
+        List<String> ids = (body != null && body.get("ids") != null && !body.get("ids").isEmpty())
+                ? body.get("ids")
+                : notificationService.listNotificationsForUser(principal.getId(), principal.getUsername(), null, 100)
+                        .stream()
+                        .map(UserNotificationItem::getId)
+                        .toList();
+        var updated = notificationService.markNotificationsRead(principal.getId(), ids);
+        return ResponseEntity.ok(ApiResponse.success("Đã đánh dấu tất cả thông báo là đã đọc", Map.of(
+                "markedCount", ids.size(),
+                "readCount", updated.size()
+        )));
+    }
+
     @PostMapping("/fcm-token")
     public ResponseEntity<ApiResponse<Map<String, Object>>> registerFcmToken(
             @AuthenticationPrincipal UserPrincipal principal,

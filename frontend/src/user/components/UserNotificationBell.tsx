@@ -69,10 +69,14 @@ export const UserNotificationBell: React.FC<UserNotificationBellProps> = ({
   const initializedFeedRef = useRef(false);
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id) {
+      setReadIds(new Set());
+      return;
+    }
     let cancelled = false;
     initializedFeedRef.current = false;
     seenIdsRef.current = new Set();
+    setReadIds(userNotificationService.getReadIds(user.id));
     fcmPushService.initForUser(user.id).then(state => {
       if (!cancelled) setPushState(state);
     });
@@ -90,6 +94,9 @@ export const UserNotificationBell: React.FC<UserNotificationBellProps> = ({
     try {
       const list = await userNotificationService.fetchForUser(user);
       const currentRead = userNotificationService.getReadIds(user.id);
+      list.forEach(n => {
+        if (n.read) currentRead.add(n.id);
+      });
       if (initializedFeedRef.current) {
         const brandNew = list.find(n => !seenIdsRef.current.has(n.id) && !currentRead.has(n.id));
         if (brandNew) {

@@ -2,6 +2,7 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db, firebaseConfig } from '../../config/firebase';
 import type { User } from '../types/auth';
 import { authService } from './authService';
+import { fetchWithBackendJwt } from './backendFetch';
 import { shouldSkipFirestore, handleFirestoreError } from '../utils/firestoreGuard';
 
 export interface UserNotification {
@@ -15,6 +16,7 @@ export interface UserNotification {
   recipientUserIds?: string[];
   createdBy?: string;
   createdAt: string;
+  read?: boolean;
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
@@ -54,7 +56,8 @@ function normalizeNotification(raw: any): UserNotification | null {
     audienceType: raw.audienceType ? String(raw.audienceType) : 'ALL',
     recipientUserIds: Array.isArray(raw.recipientUserIds) ? raw.recipientUserIds.map(String) : [],
     createdBy: raw.createdBy ? String(raw.createdBy) : undefined,
-    createdAt: raw.createdAt ? String(raw.createdAt) : new Date().toISOString()
+    createdAt: raw.createdAt ? String(raw.createdAt) : new Date().toISOString(),
+    read: raw.read === true
   };
 }
 
@@ -77,24 +80,29 @@ export const userNotificationService = {
     if (!user?.id) return [];
 
     const merged = new Map<string, UserNotification>();
+    const serverReadIds: string[] = [];
     const addItems = (items: UserNotification[]) => {
       for (const item of items) {
-        if (matchesUser(item, user) && !merged.has(item.id)) {
-          merged.set(item.id, item);
+        if (matchesUser(item, user)) {
+          if (item.read) serverReadIds.push(item.id);
+          const existing = merged.get(item.id);
+          if (!existing) {
+            merged.set(item.id, item);
+          } else if (item.read && !existing.read) {
+            merged.set(item.id, { ...existing, read: true });
+          }
         }
       }
     };
 
     const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
-    // 1. Fetch from Spring Boot Backend API (JWT endpoint when available, otherwise user feed endpoint)
-    const jwt = authService.getBackendJwt();
+    // 1. Fetch from Spring Boot Backend API (JWT endpoint with auto-refresh when available)
     if (!isOffline) {
       let fetchedFromBackend = false;
-      if (jwt) {
+      if (authService.getBackendJwt() || authService.getCurrentUser()) {
         try {
-          const res = await fetch(`${API_BASE_URL}/api/v1/notifications?limit=30`, {
-            headers: { Authorization: `Bearer ${jwt}` },
+          const res = await fetchWithBackendJwt(`${API_BASE_URL}/api/v1/notifications?limit=30`, {
             signal: AbortSignal.timeout(4000)
           });
           if (res.ok) {
@@ -157,6 +165,23 @@ export const userNotificationService = {
     // 3. Merge local cache (instant visibility on same browser / offline fallback)
     addItems(readLocalInbox(user));
 
+    // Sync server-persisted read state into local cache so offline views remain consistent
+    if (serverReadIds.length > 0) {
+      const nextRead = this.getReadIds(user.id);
+      let changed = false;
+      for (const id of serverReadIds) {
+        if (!nextRead.has(id)) {
+          nextRead.add(id);
+          changed = true;
+        }
+      }
+      if (changed) {
+        try {
+          localStorage.setItem(`${READ_IDS_PREFIX}${user.id}`, JSON.stringify(Array.from(nextRead).slice(-300)));
+        } catch {}
+      }
+    }
+
     const sorted = Array.from(merged.values())
       .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
       .slice(0, 50);
@@ -180,8 +205,13 @@ export const userNotificationService = {
     const next = this.getReadIds(userId);
     next.add(notificationId);
     try {
-      localStorage.setItem(`${READ_IDS_PREFIX}${userId}`, JSON.stringify(Array.from(next).slice(-200)));
+      localStorage.setItem(`${READ_IDS_PREFIX}${userId}`, JSON.stringify(Array.from(next).slice(-300)));
     } catch {}
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      void fetchWithBackendJwt(`${API_BASE_URL}/api/v1/notifications/${encodeURIComponent(notificationId)}/read`, {
+        method: 'POST'
+      }).catch(() => {});
+    }
     return next;
   },
 
@@ -189,8 +219,15 @@ export const userNotificationService = {
     const next = this.getReadIds(userId);
     notificationIds.forEach(id => next.add(id));
     try {
-      localStorage.setItem(`${READ_IDS_PREFIX}${userId}`, JSON.stringify(Array.from(next).slice(-200)));
+      localStorage.setItem(`${READ_IDS_PREFIX}${userId}`, JSON.stringify(Array.from(next).slice(-300)));
     } catch {}
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      void fetchWithBackendJwt(`${API_BASE_URL}/api/v1/notifications/read-all`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: notificationIds })
+      }).catch(() => {});
+    }
     return next;
   }
 };

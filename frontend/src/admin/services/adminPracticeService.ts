@@ -79,10 +79,17 @@ export const adminPracticeService = {
     return parseJson<PracticeOverviewDto>(res);
   },
 
-  async listSampleDialogues(search = '', milestoneId = ''): Promise<SampleDialogueCacheDto[]> {
+  async listSampleDialogues(
+    search = '',
+    milestoneId = '',
+    exactMilestone = false,
+    includeCurated = false
+  ): Promise<SampleDialogueCacheDto[]> {
     const params = new URLSearchParams();
     if (search.trim()) params.set('search', search.trim());
     if (milestoneId.trim()) params.set('milestoneId', milestoneId.trim());
+    if (exactMilestone) params.set('exactMilestone', 'true');
+    if (includeCurated) params.set('includeCurated', 'true');
     const q = params.toString() ? `?${params.toString()}` : '';
     const res = await fetchWithBackendJwt(`${API_BASE}/api/v1/admin/practice/sample-dialogues${q}`);
     return parseJson<SampleDialogueCacheDto[]>(res);

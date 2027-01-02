@@ -17,8 +17,25 @@ public class UserNotificationItem {
     private List<String> recipientUserIds = new ArrayList<>();
     private String createdBy;
     private String createdAt;
+    private boolean read;
 
     public UserNotificationItem() {}
+
+    public UserNotificationItem copyWithRead(boolean isRead) {
+        UserNotificationItem copy = new UserNotificationItem();
+        copy.setId(this.id);
+        copy.setCampaignId(this.campaignId);
+        copy.setTitle(this.title);
+        copy.setMessage(this.message);
+        copy.setUrl(this.url);
+        copy.setDeliveryType(this.deliveryType);
+        copy.setAudienceType(this.audienceType);
+        copy.setRecipientUserIds(new ArrayList<>(this.recipientUserIds));
+        copy.setCreatedBy(this.createdBy);
+        copy.setCreatedAt(this.createdAt);
+        copy.setRead(isRead);
+        return copy;
+    }
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
@@ -51,4 +68,7 @@ public class UserNotificationItem {
 
     public String getCreatedAt() { return createdAt; }
     public void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
+
+    public boolean isRead() { return read; }
+    public void setRead(boolean read) { this.read = read; }
 }
